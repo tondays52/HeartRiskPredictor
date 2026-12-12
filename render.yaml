@@ -1,0 +1,45 @@
+services:
+  - type: web
+    name: cardiorisk-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_SERVICE
+        value: api
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: PUBLIC_MOBILE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: web
+    name: cardiorisk-dashboard
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: APP_SERVICE
+        value: dashboard
+      - key: SECRET_KEY
+        fromService:
+          type: web
+          name: cardiorisk-api
+          envVarKey: SECRET_KEY
+      - key: DATABASE_URL
+        fromService:
+          type: web
+          name: cardiorisk-api
+          envVarKey: DATABASE_URL
+      - key: BACKEND_URL
+        fromService:
+          type: web
+          name: cardiorisk-api
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: PUBLIC_MOBILE_URL
+        sync: false

@@ -17,6 +17,6 @@ tests/
 *.sqlite
 *.sqlite3
 *.h5
-models_scaled/retinal_unet_model.keras
+models_scaled/*.keras
 node_modules/
 landing_page/node_modules/

@@ -6,9 +6,8 @@ scikit-learn==1.5.2
 xgboost>=2.0,<4
 joblib>=1.3,<2
 
-# Deep Learning Inference (Legacy Keras 2 compatibility via tf_keras)
-tensorflow>=2.16,<2.22
-tf_keras>=2.16,<2.22
+# Lightweight TFLite / LiteRT Inference (~2.2 MB wheel vs ~650 MB TensorFlow; fits 512 MB RAM tiers)
+ai-edge-litert>=1.0,<3
 
 # Signal & Image DSP
 librosa>=0.10,<1

@@ -44,7 +44,7 @@ app = FastAPI(
 
 _default_origins = "http://localhost:8501,http://127.0.0.1:8501,http://localhost:8000,http://127.0.0.1:8000"
 _allowed_origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", _default_origins).split(",") if o.strip()]
-_origin_regex = os.environ.get("ALLOWED_ORIGIN_REGEX", r"https://.*\.(vercel\.app|up\.railway\.app)")
+_origin_regex = os.environ.get("ALLOWED_ORIGIN_REGEX", r"https://.*\.(vercel\.app|onrender\.com|up\.railway\.app)")
 
 app.add_middleware(
     CORSMiddleware,
@@ -891,9 +891,14 @@ def api_info():
 
 @app.get("/api/runtime-config")
 def runtime_config():
-    """Expose runtime transport hints (e.g., direct WSS endpoint for split Vercel/Railway hosting)."""
+    """Expose runtime transport hints (e.g., direct WSS endpoint for split Vercel/Render hosting)."""
+    ws_url = os.environ.get("PUBLIC_WS_URL", "").strip().rstrip("/")
+    if not ws_url:
+        render_host = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip()
+        if render_host:
+            ws_url = f"wss://{render_host}"
     return {
-        "ws_url": os.environ.get("PUBLIC_WS_URL", "").strip().rstrip("/"),
+        "ws_url": ws_url,
         "public_mobile_url": os.environ.get("PUBLIC_MOBILE_URL", "").strip().rstrip("/"),
     }
 
