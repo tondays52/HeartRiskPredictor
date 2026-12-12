@@ -11,10 +11,11 @@ from tensorflow import keras
 
 layers = keras.layers
 
-DATASET_ROOT = r"C:\Users\tonda\Desktop\dataset"
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATASET_ROOT = os.path.abspath(os.path.join(PROJECT_ROOT, "..", "Datasets", "dataset"))
 OUTPUT_DIRS = [
-    r"C:\Users\tonda\Desktop\hrp\models",
-    r"C:\Users\tonda\Desktop\hrp\models_scaled"
+    os.path.join(PROJECT_ROOT, "models"),
+    os.path.join(PROJECT_ROOT, "models_scaled"),
 ]
 for out in OUTPUT_DIRS:
     os.makedirs(out, exist_ok=True)

@@ -13,10 +13,12 @@ warnings.filterwarnings('ignore')
 
 def find_ppg_data():
     """Find PPG dataset in various locations."""
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    dataset_root = os.path.abspath(os.path.join(project_root, "..", "Datasets", "dataset"))
     paths = [
-        r"C:\Users\tonda\Desktop\dataset\bidmc-ppg-and-respiration-dataset-1.0.0",
-        r"C:\Users\tonda\Desktop\dataset\bidmc-ppg-and-respiration-dataset-1.0.0\bidmc_csv",
-        r"C:\Users\tonda\Desktop\data\bidmc-ppg-and-respiration-dataset-1.0.0",
+        os.path.join(dataset_root, "bidmc-ppg-and-respiration-dataset-1.0.0"),
+        os.path.join(dataset_root, "bidmc-ppg-and-respiration-dataset-1.0.0", "bidmc_csv"),
+        os.path.join(project_root, "data", "raw", "bidmc-ppg-and-respiration-dataset-1.0.0"),
     ]
     
     for path in paths:
@@ -25,7 +27,7 @@ def find_ppg_data():
             return path
     
     # Search recursively
-    for root, dirs, files in os.walk(r"C:\Users\tonda\Desktop"):
+    for root, dirs, files in os.walk(dataset_root):
         for dir_name in dirs:
             if 'ppg' in dir_name.lower() or 'bidmc' in dir_name.lower():
                 full_path = os.path.join(root, dir_name)

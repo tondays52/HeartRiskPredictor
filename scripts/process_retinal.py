@@ -13,10 +13,12 @@ warnings.filterwarnings('ignore')
 
 def find_retinal_data():
     """Find retinal dataset in various locations."""
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    dataset_root = os.path.abspath(os.path.join(project_root, "..", "Datasets", "dataset"))
     paths = [
-        r"C:\Users\tonda\Desktop\dataset\Retinals",
-        r"C:\Users\tonda\Desktop\dataset\retinal",
-        r"C:\Users\tonda\Desktop\data\retinal",
+        os.path.join(dataset_root, "Retinals"),
+        os.path.join(dataset_root, "retinal"),
+        os.path.join(project_root, "data", "raw", "retinal"),
     ]
     
     for path in paths:
@@ -25,7 +27,7 @@ def find_retinal_data():
             return path
     
     # Search recursively
-    for root, dirs, files in os.walk(r"C:\Users\tonda\Desktop"):
+    for root, dirs, files in os.walk(dataset_root):
         for dir_name in dirs:
             if dir_name.lower() in ['retinals', 'retinal']:
                 full_path = os.path.join(root, dir_name)

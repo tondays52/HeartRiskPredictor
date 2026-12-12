@@ -4,119 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CardioRisk AI - Voice Input</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: 'Inter', -apple-system, sans-serif;
-        }
-        
-        body {
-            background: #0F172A;
-            color: #E2E8F0;
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            padding: 2rem;
-        }
-        
-        .container {
-            max-width: 600px;
-            width: 100%;
-            text-align: center;
-        }
-        
-        h1 {
-            font-size: 2rem;
-            font-weight: 800;
-            background: linear-gradient(135deg, #E11D48, #0EA5E9);
-            background-clip: text;
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 1rem;
-        }
-        
-        .instruction {
-            color: #94A3B8;
-            margin-bottom: 2rem;
-            font-size: 1rem;
-        }
-        
-        .mic-button {
-            width: 120px;
-            height: 120px;
-            border-radius: 50%;
-            background: linear-gradient(135deg, #E11D48, #BE123C);
-            color: white;
-            border: none;
-            font-size: 3rem;
-            cursor: pointer;
-            transition: all 0.3s;
-            margin: 1rem 0;
-        }
-        
-        .mic-button:hover {
-            transform: scale(1.05);
-            box-shadow: 0 8px 20px rgba(225, 29, 72, 0.4);
-        }
-        
-        .mic-button.listening {
-            animation: pulse 1.5s infinite;
-            background: linear-gradient(135deg, #10B981, #059669);
-        }
-        
-        @keyframes pulse {
-            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
-            70% { box-shadow: 0 0 0 20px rgba(16, 185, 129, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-        }
-        
-        .transcript {
-            background: #1E293B;
-            border-radius: 12px;
-            padding: 1.5rem;
-            margin: 1rem 0;
-            font-size: 1.2rem;
-            min-height: 80px;
-            color: #E2E8F0;
-        }
-        
-        .parsed-data {
-            background: #1E293B;
-            border-radius: 12px;
-            padding: 1.5rem;
-            margin: 1rem 0;
-            text-align: left;
-        }
-        
-        .parsed-data h3 {
-            color: #10B981;
-            margin-bottom: 1rem;
-        }
-        
-        .parsed-item {
-            display: flex;
-            justify-content: space-between;
-            padding: 0.5rem 0;
-            border-bottom: 1px solid #334155;
-        }
-        
-        .parsed-label {
-            color: #94A3B8;
-        }
-        
-        .parsed-value {
-            color: #E2E8F0;
-            font-weight: 600;
-        }
-        
-        .status {
-            color: #94A3B8;
-            margin: 1rem 0;
-        }
-    </style>
+    <link rel="stylesheet" href="voice_input.css">
 </head>
 <body>
     <div class="container">
@@ -129,10 +17,10 @@
         
         <div class="transcript" id="transcript">Transcript will appear here...</div>
         
-        <div class="parsed-data" id="parsedData" style="display:none;">
+        <div class="parsed-data is-hidden" id="parsedData">
             <h3>📋 Parsed Information</h3>
             <div id="parsedItems"></div>
-            <button onclick="copyToClipboard()" style="padding:10px 20px;background:#0EA5E9;color:white;border:none;border-radius:8px;cursor:pointer;margin-top:1rem;">
+            <button onclick="copyToClipboard()" class="copy-btn">
                 📋 Copy to Clipboard
             </button>
         </div>
@@ -296,14 +184,25 @@
             
             displayParsedData(parsed);
             
+            const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
             fetch('/voice-input', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(parsed)
+                body: JSON.stringify({ transcript: text, session_id: captureSid, ...parsed })
             })
             .then(r => r.json())
             .then(result => {
-                document.getElementById('status').textContent = '✅ Parsed and sent to backend!';
+                if (result.risk_assessment && result.risk_assessment.fused_risk_score !== undefined) {
+                    const ra = result.risk_assessment;
+                    const itemsDiv = document.getElementById('parsedItems');
+                    const riskEl = document.createElement('div');
+                    riskEl.className = 'parsed-item';
+                    riskEl.innerHTML = `<span class="parsed-label">Estimated 10-Yr CVD Risk</span><span class="parsed-value">${ra.fused_risk_score}% (${ra.risk_category})</span>`;
+                    itemsDiv.appendChild(riskEl);
+                    document.getElementById('status').textContent = `✅ Parsed & Risk Computed: ${ra.fused_risk_score}% (${ra.risk_category})`;
+                } else {
+                    document.getElementById('status').textContent = '✅ Parsed and sent to backend!';
+                }
             })
             .catch(err => {
                 document.getElementById('status').textContent = '⚠️ Parsed locally. Backend not reachable.';
@@ -329,7 +228,7 @@
             };
             
             if (Object.keys(parsed).length === 0) {
-                itemsDiv.innerHTML = '<p style="color:#94A3B8;">No health data detected. Try again with clearer speech.</p>';
+                itemsDiv.innerHTML = '<p class="parsed-empty">No health data detected. Try again with clearer speech.</p>';
             }
             
             for (const [key, value] of Object.entries(parsed)) {
@@ -351,7 +250,7 @@
                 itemsDiv.appendChild(item);
             }
             
-            document.getElementById('parsedData').style.display = 'block';
+            document.getElementById('parsedData').classList.remove('is-hidden');
             window.parsedData = parsed;
         }
         

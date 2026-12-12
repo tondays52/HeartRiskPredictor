@@ -16,7 +16,8 @@ warnings.filterwarnings('ignore')
 
 def load_tabular_data():
     """Load Kaggle CVD dataset."""
-    csv_path = r"C:\Users\tonda\Desktop\hrp\data\raw\tabular\cardio_train.csv"
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    csv_path = os.path.join(project_root, "data", "raw", "tabular", "cardio_train.csv")
     
     if not os.path.exists(csv_path):
         print(f"❌ File not found: {csv_path}")

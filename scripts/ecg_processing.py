@@ -31,10 +31,10 @@ def clean_ecg(ecg_signal, fs=500):
     # Remove DC
     ecg = ecg_signal - np.mean(ecg_signal, axis=1, keepdims=True)
     
-    # Bandpass 0.5-40 Hz
-    nyquist = fs / 2
-    low = 0.5 / nyquist
-    high = 40 / nyquist
+    # Bandpass 0.5-40 Hz (clamped safely below Nyquist)
+    nyquist = fs / 2.0
+    low = min(0.5, nyquist * 0.1) / nyquist
+    high = min(40.0, nyquist * 0.9) / nyquist
     b, a = signal.butter(4, [low, high], btype='band')
     ecg_filtered = signal.filtfilt(b, a, ecg, axis=1)
     
@@ -93,26 +93,53 @@ def compute_ecg_features(ecg_signal, fs=500):
     rr_intervals = np.diff(r_peaks) / fs  # seconds
     heart_rate = 60 / np.mean(rr_intervals)
     
-    # QRS duration estimation
+    # QRS duration estimation (threshold-crossing width around each R-peak)
     qrs_durations = []
-    qrs_window = int(0.12 * fs)  # 120ms max QRS
     for p in r_peaks:
-        start = max(0, p - int(0.05*fs))
-        end = min(len(lead_ii), p + int(0.07*fs))
-        segment = lead_ii[start:end]
-        qrs_durations.append(len(segment) / fs)
-    
-    # QT interval estimation (simplified)
-    qt_window = int(0.45 * fs)
+        left_start = max(0, p - int(0.08 * fs))
+        right_end = min(len(lead_ii), p + int(0.08 * fs))
+        r_amp = abs(lead_ii[p])
+        if right_end > left_start and r_amp > 1e-6:
+            thresh = 0.15 * r_amp
+            # Search backward from R-peak for Q onset
+            q_idx = p
+            for idx in range(p, left_start - 1, -1):
+                if abs(lead_ii[idx]) <= thresh:
+                    q_idx = idx
+                    break
+            else:
+                q_idx = left_start
+            # Search forward from R-peak for S offset
+            s_idx = p
+            for idx in range(p, right_end):
+                if abs(lead_ii[idx]) <= thresh:
+                    s_idx = idx
+                    break
+            else:
+                s_idx = right_end - 1
+            qrs_ms = max(40.0, min(200.0, (s_idx - q_idx) / fs * 1000.0))
+            qrs_durations.append(qrs_ms / 1000.0)
+
+    # QT interval estimation (detect T-wave peak & offset in 140ms..480ms post-R window)
     qt_intervals = []
     for p in r_peaks:
-        end = min(len(lead_ii), p + qt_window)
-        if end > p:
-            # Find T-wave end (simplified - lowest point after R in this window)
-            segment = lead_ii[p:end]
-            if len(segment) > 10:
-                t_end = p + np.argmin(segment)
-                qt_intervals.append((t_end - p) / fs)
+        t_win_start = p + int(0.14 * fs)
+        t_win_end = min(len(lead_ii), p + int(0.48 * fs))
+        if t_win_end > t_win_start + 5:
+            segment = lead_ii[t_win_start:t_win_end]
+            t_peak_rel = int(np.argmax(np.abs(segment)))
+            t_peak_val = abs(segment[t_peak_rel])
+            # Follow downslope from T-peak to baseline (15% of T-peak amplitude)
+            t_offset_rel = t_peak_rel
+            for idx in range(t_peak_rel, len(segment)):
+                if abs(segment[idx]) <= 0.15 * t_peak_val:
+                    t_offset_rel = idx
+                    break
+            else:
+                t_offset_rel = min(len(segment) - 1, t_peak_rel + int(0.08 * fs))
+            qt_sec = ((t_win_start + t_offset_rel) - p) / fs + 0.04  # include Q-onset (~40ms pre-R)
+            if 0.22 <= qt_sec <= 0.60:
+                qt_intervals.append(qt_sec)
     
     # ST segment analysis (simplified)
     st_elevations = []

@@ -2,13 +2,92 @@
 CardioRisk AI - PPG Signal Processing & HRV Analysis
 Extracts PPG from video, computes HRV features, estimates BP.
 """
+import os
+import joblib
 import numpy as np
 import cv2
 import pandas as pd
 from scipy import signal
 from scipy.signal import find_peaks
+from scipy.stats import skew, kurtosis
 import warnings
 warnings.filterwarnings('ignore')
+
+_BP_ESTIMATOR_CACHE = None
+
+
+def _get_bp_estimator():
+    """Load calibrated PPG_DATASET cuffless blood-pressure regressor if available."""
+    global _BP_ESTIMATOR_CACHE
+    if _BP_ESTIMATOR_CACHE is None:
+        bp_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "models_scaled",
+            "ppg_bp_estimator.pkl",
+        )
+        if os.path.exists(bp_path):
+            try:
+                _BP_ESTIMATOR_CACHE = joblib.load(bp_path)
+            except Exception:
+                _BP_ESTIMATOR_CACHE = False
+        else:
+            _BP_ESTIMATOR_CACHE = False
+    return _BP_ESTIMATOR_CACHE if _BP_ESTIMATOR_CACHE is not False else None
+
+
+def extract_ppg_trace_features(sig: np.ndarray, fs: float = 100.0) -> np.ndarray:
+    """Extract morphological, VPG/APG derivative, and spectral features from 1D or 2-channel PPG."""
+    arr = np.asarray(sig, dtype=np.float64)
+    if arr.ndim == 1:
+        arr = np.column_stack([arr, arr])
+    elif arr.shape[1] == 1:
+        arr = np.repeat(arr, 2, axis=1)
+
+    feats = []
+    for ch in (0, 1):
+        x = np.nan_to_num(arr[:, ch], nan=0.0)
+        std = float(np.std(x))
+        if std > 1e-8:
+            xn = (x - float(np.mean(x))) / std
+        else:
+            xn = np.zeros_like(x)
+        p5, p25, p50, p75, p95 = np.percentile(xn, [5, 25, 50, 75, 95])
+        sk = float(skew(xn)) if std > 1e-8 else 0.0
+        kt = float(kurtosis(xn)) if std > 1e-8 else 0.0
+
+        vpg = np.gradient(xn)
+        apg = np.gradient(vpg)
+        vpg_std = float(np.std(vpg))
+        vpg_p95 = float(np.percentile(vpg, 95))
+        vpg_p5 = float(np.percentile(vpg, 5))
+        apg_std = float(np.std(apg))
+        apg_p90 = float(np.percentile(apg, 90))
+        apg_p10 = float(np.percentile(apg, 10))
+        crest_ratio = float(p95 / (abs(p5) + 1e-4))
+
+        freqs = np.fft.rfftfreq(len(xn), d=1.0 / max(fs, 1.0))
+        psd = np.abs(np.fft.rfft(xn)) ** 2
+        total_p = float(np.sum(psd)) + 1e-9
+        cardiac_p = float(np.sum(psd[(freqs >= 0.7) & (freqs <= 3.5)])) / total_p
+        harmonic_p = float(np.sum(psd[(freqs > 3.5) & (freqs <= 8.0)])) / total_p
+        spec_prob = psd / total_p
+        spec_ent = float(-np.sum(spec_prob * np.log2(spec_prob + 1e-12)))
+
+        feats.extend([
+            float(p75 - p25), sk, kt, crest_ratio,
+            vpg_std, vpg_p95, vpg_p5,
+            apg_std, apg_p90, apg_p10,
+            cardiac_p, harmonic_p, spec_ent,
+        ])
+
+    # Cross-channel IR vs Red correlation
+    x0, x1 = arr[:, 0], arr[:, 1]
+    if np.std(x0) > 1e-8 and np.std(x1) > 1e-8:
+        corr = float(np.corrcoef(x0, x1)[0, 1])
+    else:
+        corr = 1.0
+    feats.append(corr if np.isfinite(corr) else 1.0)
+    return np.nan_to_num(np.asarray(feats, dtype=np.float32), nan=0.0, posinf=0.0, neginf=0.0)
 
 def extract_ppg_from_video(video_path, fps=30):
     """
@@ -171,24 +250,45 @@ def compute_arterial_stiffness(ppg_signal, fps=30):
 
 def estimate_blood_pressure(ppg_features, age, gender, height_cm, weight_kg):
     """
-    Simplified cuffless BP estimation.
-    Uses PPG features + demographics.
+    Calibrated cuffless BP estimation using trained PPG_DATASET Ridge regressor
+    (falling back to empirical baseline if calibrator artifact is unavailable).
     """
-    # This is a placeholder formula.
-    # In production, this would be a trained ML model.
     if ppg_features is None:
         return None
-    
-    si = ppg_features.get('stiffness_index', 8.0)
-    ri = ppg_features.get('reflection_index', 0.6)
-    
-    # Simplified regression (placeholder - replace with real model later)
-    systolic = 110 + 0.5 * age + (si - 8) * 3 + (ri - 0.6) * 15
-    diastolic = 70 + 0.2 * age + (si - 8) * 1.5 + (ri - 0.6) * 10
-    
+
+    si = float(ppg_features.get('stiffness_index', 8.0))
+    ri = float(ppg_features.get('reflection_index', 0.6))
+    pwv = float(ppg_features.get('pulse_wave_velocity_est', si * 1.2))
+    hr = float(ppg_features.get('heart_rate_bpm', 72.0))
+    age_v = float(age if age is not None else 45.0)
+    sex_bin = 1.0 if gender in (1, 'M', 'Male', 'male') and gender != 'Female' else 0.0
+    if gender == 2:
+        sex_bin = 1.0
+    elif gender == 1:
+        sex_bin = 0.0
+
+    est = _get_bp_estimator()
+    if est is not None and isinstance(est, dict) and 'model' in est:
+        try:
+            X_in = np.array([[si, ri, pwv, age_v, sex_bin, hr]], dtype=np.float64)
+            pred = est['model'].predict(X_in)[0]
+            sbp = float(np.clip(pred[0], 80.0, 210.0))
+            dbp = float(np.clip(pred[1], 45.0, 130.0))
+            return {
+                'estimated_systolic_bp': round(sbp, 1),
+                'estimated_diastolic_bp': round(dbp, 1),
+                'source': 'PPG_DATASET_Calibrated_Regressor'
+            }
+        except Exception:
+            pass
+
+    systolic = 105.0 + 0.42 * age_v + (si - 8.0) * 2.2 + (ri - 0.6) * 12.0
+    diastolic = 66.0 + 0.18 * age_v + (si - 8.0) * 1.1 + (ri - 0.6) * 8.0
+
     return {
-        'estimated_systolic_bp': round(systolic, 1),
-        'estimated_diastolic_bp': round(diastolic, 1)
+        'estimated_systolic_bp': round(float(systolic), 1),
+        'estimated_diastolic_bp': round(float(diastolic), 1),
+        'source': 'Morphology_Heuristic_Fallback'
     }
 
 def process_ppg_video(video_path, age=None, gender=None, height_cm=None, weight_kg=None):

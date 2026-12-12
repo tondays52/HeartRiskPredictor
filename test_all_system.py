@@ -35,6 +35,8 @@ print("=" * 70)
 print(" CARDIORISK AI - SYSTEM COMPREHENSIVE TEST SUITE")
 print("=" * 70)
 
+auth_headers = {}
+
 # 1. Health & Status
 @test_case("API Health Check (/health)")
 def test_health():
@@ -45,12 +47,18 @@ def test_health():
     assert "models_loaded" in data, "Missing models_loaded in health response"
 
 # 2. Authentication
-@test_case("Doctor Login Authentication (/login)")
+@test_case("Doctor Login Authentication & JWT Issuance (/login)")
 def test_doctor_login():
     res = client.post("/login", json={"username": "doctor", "password": "doctor123"})
     assert res.status_code == 200, f"Status: {res.status_code}, text: {res.text}"
     data = res.json()
     assert data.get("role") == "doctor", f"Unexpected role: {data}"
+    tok = data.get("token") or data.get("access_token")
+    assert tok and len(tok) > 20, f"Missing JWT token in /login response: {data}"
+    assert data.get("session_id"), f"Missing session_id in /login response: {data}"
+    auth_headers["Authorization"] = f"Bearer {tok}"
+
+patient_headers = {}
 
 @test_case("Patient Login Authentication (/login)")
 def test_patient_login():
@@ -58,6 +66,9 @@ def test_patient_login():
     assert res.status_code == 200, f"Status: {res.status_code}, text: {res.text}"
     data = res.json()
     assert data.get("role") == "patient", f"Unexpected role: {data}"
+    tok = data.get("token") or data.get("access_token")
+    assert tok, f"Missing JWT token in patient login: {data}"
+    patient_headers["Authorization"] = f"Bearer {tok}"
 
 @test_case("Invalid Login Rejection (/login)")
 def test_invalid_login():
@@ -72,11 +83,26 @@ def test_statistics():
     data = res.json()
     assert "total" in data and "high_risk" in data, f"Unexpected statistics: {data}"
 
+@test_case("Protected EHR Auth Enforcement (401 without JWT)")
+def test_protected_ehr_requires_auth():
+    res1 = client.get("/get-assessments")
+    assert res1.status_code == 401, f"Expected 401 on unauthenticated /get-assessments, got {res1.status_code}"
+    res2 = client.get("/patients/distinct")
+    assert res2.status_code == 401, f"Expected 401 on unauthenticated /patients/distinct, got {res2.status_code}"
+
+@test_case("Clinician RBAC Enforcement (403 for Patient on Registry/Recalibrate)")
+def test_doctor_rbac_enforcement():
+    assert client.get("/get-assessments", headers=patient_headers).status_code == 403
+    assert client.get("/patients/distinct", headers=patient_headers).status_code == 403
+    assert client.post("/assessments/recalibrate", headers=patient_headers).status_code == 403
+    rec = client.post("/assessments/recalibrate", headers=auth_headers)
+    assert rec.status_code == 200 and rec.json().get("status") == "recalibrated", f"Doctor recalibrate failed: {rec.text}"
+
 @test_case("Get All Patients Registry (/patients/distinct & /get-assessments)")
 def test_patients():
-    res1 = client.get("/patients/distinct")
+    res1 = client.get("/patients/distinct", headers=auth_headers)
     assert res1.status_code == 200, f"Status: {res1.status_code}"
-    res2 = client.get("/get-assessments")
+    res2 = client.get("/get-assessments", headers=auth_headers)
     assert res2.status_code == 200, f"Status: {res2.status_code}"
 
 # 4. Tabular Risk Prediction
@@ -262,12 +288,55 @@ def test_streamlit_compilation():
         code = f.read()
     compile(code, app_path, "exec")
 
+# 13. Mobile QR Capture Sync API + Multi-User Session Isolation Check
+@test_case("Mobile Capture Sync & Session Isolation (/api/captures/latest?sid=...)")
+def test_mobile_sync():
+    res_p1 = client.post("/analyze-ppg", json={"heart_rate_bpm": 74.0, "sdnn_ms": 44.0, "rmssd_ms": 36.0, "session_id": "test_sid_alpha"})
+    res_p2 = client.post("/analyze-ppg", json={"heart_rate_bpm": 91.0, "sdnn_ms": 22.0, "rmssd_ms": 18.0, "session_id": "test_sid_beta"})
+    assert res_p1.status_code == 200 and res_p2.status_code == 200, f"analyze-ppg failed: {res_p1.text} | {res_p2.text}"
+    res_g1 = client.get("/api/captures/latest?modality=ppg&sid=test_sid_alpha")
+    res_g2 = client.get("/api/captures/latest?modality=ppg&sid=test_sid_beta")
+    assert res_g1.status_code == 200 and res_g1.json()["capture"]["data"]["features"]["heart_rate_bpm"] == 74.0
+    assert res_g2.status_code == 200 and res_g2.json()["capture"]["data"]["features"]["heart_rate_bpm"] == 91.0
+    res_d1 = client.delete("/api/captures/clear?modality=ppg&sid=test_sid_alpha")
+    assert res_d1.status_code == 200
+    assert client.get("/api/captures/latest?modality=ppg&sid=test_sid_beta").json()["capture"] is not None, "Clearing alpha leaked into beta!"
+    client.delete("/api/captures/clear?modality=ppg&sid=test_sid_beta")
+
+# 14. Calibrated Cuffless BP Estimator Check
+@test_case("Calibrated PPG BP Estimator & Live PPG+Demo Path")
+def test_ppg_bp_estimator():
+    from scripts.ppg_processing import estimate_blood_pressure
+    bp = estimate_blood_pressure({"stiffness_index": 8.2, "reflection_index": 0.62, "heart_rate_bpm": 74}, 52, 2, 174, 78)
+    assert bp and 70 <= bp["estimated_systolic_bp"] <= 220 and 40 <= bp["estimated_diastolic_bp"] <= 140, f"Invalid BP: {bp}"
+    t = np.linspace(0, 10, 300)
+    ppg_wave = (np.sin(2 * np.pi * 1.2 * t) + 0.35 * np.sin(4 * np.pi * 1.2 * t)).tolist()
+    ap = client.post("/analyze-ppg", json={"samples": ppg_wave, "timestamps": t.tolist(), "fps": 30.0, "session_id": "test_ppg_demo_sid"})
+    assert ap.status_code == 200, f"analyze-ppg wave failed: {ap.text}"
+    apj = ap.json()
+    assert isinstance(apj.get("trace_features"), list) and len(apj["trace_features"]) == 27, f"Expected 27 trace_features: {apj}"
+    cap = client.get("/api/captures/latest?modality=ppg&sid=test_ppg_demo_sid").json()["capture"]["data"]
+    assert cap.get("trace_preview") and len(cap["trace_preview"]) >= 10, "Missing live trace_preview in capture"
+    pr = client.post("/predict", json={
+        "age": 58, "gender": 2, "height_cm": 175.0, "weight_kg": 82.0,
+        "systolic_bp": 144, "diastolic_bp": 90,
+        "hrv": {
+            "heart_rate_bpm": 72.0, "sdnn_ms": 38.0, "rmssd_ms": 28.0,
+            "neural_risk_probability": apj["ppg_risk_probability"],
+            "trace_features": apj["trace_features"],
+        }
+    })
+    assert pr.status_code == 200 and "hrv" in pr.json().get("modalities_used", []), f"PPG+Demo fusion failed: {pr.text}"
+    client.delete("/api/captures/clear?modality=ppg&sid=test_ppg_demo_sid")
+
 # Run all tests
 test_health()
 test_doctor_login()
 test_patient_login()
 test_invalid_login()
 test_statistics()
+test_protected_ehr_requires_auth()
+test_doctor_rbac_enforcement()
 test_patients()
 test_tabular_predict()
 test_full_multimodal_predict()
@@ -278,6 +347,8 @@ test_fhir()
 test_pdf()
 test_html_tools()
 test_streamlit_compilation()
+test_mobile_sync()
+test_ppg_bp_estimator()
 
 print("=" * 70)
 passed = sum(1 for _, ok, _ in results if ok)

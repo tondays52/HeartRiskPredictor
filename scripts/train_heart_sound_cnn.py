@@ -20,7 +20,9 @@ import warnings
 warnings.filterwarnings('ignore')
 
 # Config
-DATA_DIR = r"C:\Users\tonda\Desktop\dataset\audio\cinc2016"
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_DATASET_ROOT = os.path.abspath(os.path.join(_PROJECT_ROOT, "..", "Datasets", "dataset"))
+DATA_DIR = os.path.join(_DATASET_ROOT, "audio", "cinc2016")
 SAMPLE_RATE = 16000
 DURATION = 5
 N_MELS = 64
@@ -73,10 +75,10 @@ def load_heart_sounds(data_dir):
                 
                 features.append(mel_resized)
                 
-                # Label: 1 = normal, -1 = abnormal
+                # CinC 2016 REFERENCE.csv: 1 = abnormal, -1 = normal
                 # Convert to binary: 0 = normal, 1 = abnormal
-                label_val = label_map.get(name, 1)
-                label = 1 if label_val == -1 else 0
+                label_val = label_map.get(name, -1)
+                label = 1 if int(label_val) == 1 else 0
                 labels.append(label)
                 
             except Exception as e:

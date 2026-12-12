@@ -2,6 +2,7 @@
 # Python Virtual Environments
 # ============================================
 venv/
+venv311/
 .venv/
 env/
 ENV/
@@ -50,11 +51,9 @@ models/tabular/best_model.joblib
 # ============================================
 .vscode/
 .idea/
+*.log
 .DS_Store
 Thumbs.db
-.adsum/
-.unode/
-.kombai/
 
 # ============================================
 # Local Presentations and Reports

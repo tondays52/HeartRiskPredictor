@@ -64,42 +64,57 @@ def segment_vessels(enhanced_image):
     
     return cleaned
 
+def _morphological_skeleton(binary_mask: np.ndarray) -> np.ndarray:
+    """Compute morphological 1-pixel vessel skeleton using iterative Zhang-Suen / erosion thinning."""
+    img = (binary_mask > 0).astype(np.uint8) * 255
+    skel = np.zeros_like(img)
+    element = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+    for _ in range(100):
+        eroded = cv2.erode(img, element)
+        temp = cv2.dilate(eroded, element)
+        temp = cv2.subtract(img, temp)
+        skel = cv2.bitwise_or(skel, temp)
+        img = eroded.copy()
+        if cv2.countNonZero(img) == 0:
+            break
+    return skel > 0
+
+
 def extract_vascular_features(vessel_mask):
     """
-    Extract vascular features from vessel segmentation.
+    Extract vascular morphometry features from vessel segmentation mask.
     """
-    # Vessel density
     total_pixels = vessel_mask.shape[0] * vessel_mask.shape[1]
-    vessel_pixels = np.sum(vessel_mask > 0)
-    vessel_density = vessel_pixels / total_pixels
-    
-    # Vessel width estimation (average thickness)
-    # Use distance transform
+    vessel_pixels = int(np.sum(vessel_mask > 0))
+    vessel_density = vessel_pixels / max(total_pixels, 1)
+
+    # Vessel width estimation (average thickness via Euclidean distance transform)
     dist = ndimage.distance_transform_edt(vessel_mask > 0)
     assert dist is not None
     vessel_widths = dist[vessel_mask > 0]
-    mean_vessel_width = np.mean(vessel_widths) if len(vessel_widths) > 0 else 0
-    
-    # Tortuosity estimation (ratio of actual path length to straight-line)
-    # Simplified: count branching points
-    skeleton = vessel_mask > 0
-    # Count endpoints and branchpoints using convolution
+    mean_vessel_width = float(np.mean(vessel_widths) * 2.0) if len(vessel_widths) > 0 else 0.0
+
+    # True 1-pixel morphological skeleton for accurate topology (branch points & endpoints)
+    skeleton = _morphological_skeleton(vessel_mask)
+    skel_pixels = int(np.sum(skeleton))
+
     kernel = np.array([[1, 1, 1], [1, 10, 1], [1, 1, 1]], dtype=np.float32)
     filtered = cv2.filter2D(skeleton.astype(np.float32), -1, kernel)
     neighbors = np.asarray(filtered, dtype=np.float32)
-    branch_points = np.sum(neighbors > 12)
-    endpoints = np.sum(neighbors == 11)
-    
-    # Tortuosity proxy
-    tortuosity = branch_points / (vessel_pixels + 1e-8)
-    
+    # Center=10; >=3 neighbor pixels => >=13 is a bifurcation; 1 neighbor => ==11 is an endpoint
+    branch_points = int(np.sum(neighbors >= 13))
+    endpoints = int(np.sum(neighbors == 11))
+
+    # Tortuosity index normalized by skeleton length
+    tortuosity = float(branch_points / max(skel_pixels, 1))
+
     return {
-        'vessel_density': round(vessel_density, 4),
-        'mean_vessel_width_px': round(mean_vessel_width, 3),
-        'branch_points': int(branch_points),
-        'endpoints': int(endpoints),
-        'tortuosity_index': round(tortuosity, 6),
-        'vessel_pixel_ratio': round(vessel_pixels / total_pixels, 4)
+        'vessel_density': round(float(vessel_density), 4),
+        'mean_vessel_width_px': round(float(mean_vessel_width), 3),
+        'branch_points': branch_points,
+        'endpoints': endpoints,
+        'tortuosity_index': round(tortuosity, 4),
+        'vessel_pixel_ratio': round(float(vessel_pixels / max(total_pixels, 1)), 4)
     }
 
 def calculate_retinal_risk(features):

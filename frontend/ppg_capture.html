@@ -4,149 +4,20 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CardioRisk AI - PPG Capture</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: 'Inter', -apple-system, sans-serif;
-        }
-        
-        body {
-            background: #0F172A;
-            color: #E2E8F0;
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            padding: 2rem;
-        }
-        
-        .container {
-            max-width: 600px;
-            width: 100%;
-            text-align: center;
-        }
-        
-        h1 {
-            font-size: 2rem;
-            font-weight: 800;
-            background: linear-gradient(135deg, #E11D48, #0EA5E9);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 1rem;
-        }
-        
-        .instruction {
-            color: #94A3B8;
-            margin-bottom: 2rem;
-            font-size: 1rem;
-        }
-        
-        video {
-            width: 320px;
-            height: 240px;
-            border-radius: 16px;
-            border: 3px solid #E11D48;
-            object-fit: cover;
-            background: #1E293B;
-            margin-bottom: 1.5rem;
-        }
-        
-        .timer {
-            font-size: 3rem;
-            font-weight: 800;
-            color: #E11D48;
-            margin: 1rem 0;
-            font-variant-numeric: tabular-nums;
-        }
-        
-        button {
-            padding: 14px 32px;
-            background: linear-gradient(135deg, #E11D48, #BE123C);
-            color: white;
-            border: none;
-            border-radius: 10px;
-            font-size: 1.1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s;
-            margin: 0.5rem;
-        }
-        
-        button:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 12px rgba(225, 29, 72, 0.3);
-        }
-        
-        button:disabled {
-            background: #64748B;
-            cursor: not-allowed;
-            transform: none;
-            box-shadow: none;
-        }
-        
-        .status {
-            color: #94A3B8;
-            margin: 1rem 0;
-            font-size: 0.95rem;
-        }
-        
-        .results {
-            background: #1E293B;
-            border-radius: 16px;
-            padding: 1.5rem;
-            margin-top: 1.5rem;
-            display: none;
-        }
-        
-        .results.show {
-            display: block;
-            animation: fadeIn 0.5s;
-        }
-        
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        
-        .result-item {
-            display: flex;
-            justify-content: space-between;
-            padding: 0.75rem 0;
-            border-bottom: 1px solid #334155;
-        }
-        
-        .result-label {
-            color: #94A3B8;
-        }
-        
-        .result-value {
-            font-weight: 700;
-            color: #E2E8F0;
-        }
-        
-        .heart-rate-display {
-            font-size: 4rem;
-            font-weight: 800;
-            color: #E11D48;
-            margin: 1rem 0;
-        }
-    </style>
+    <link rel="stylesheet" href="ppg_capture.css">
 </head>
 <body>
     <div class="container">
         <h1>❤️ CardioRisk AI</h1>
         <p class="instruction">Place your finger over the camera lens and hold still</p>
         
-        <div id="httpsBanner" style="display:none; background:rgba(225,29,72,0.2); border:1px solid #F43F5E; color:#FECDD3; padding:10px 14px; border-radius:12px; margin-bottom:15px; font-size:0.82rem; line-height:1.5;">
+        <div id="httpsBanner" class="https-banner is-hidden">
             🔒 <strong>iOS Camera Security:</strong> Apple Safari blocks hardware camera on plain HTTP.<br>
-            <a id="httpsLink" href="#" style="color:#38BDF8; font-weight:bold; text-decoration:underline;">👉 Tap here to enable Camera via HTTPS</a><br>
-            <small style="color:#94A3B8;">(Tap 'Show Details' &rarr; 'visit this website' on the certificate screen)</small>
+            <a id="httpsLink" href="#" class="https-link">👉 Tap here to enable Camera via HTTPS</a><br>
+            <small class="https-note">(Tap 'Show Details' &rarr; 'visit this website' on the certificate screen)</small>
         </div>
 
-        <video id="video" autoplay playsinline muted></video>
+        <video id="video" autoplay muted></video>
         
         <div class="timer" id="timer">0s / 60s</div>
         
@@ -242,43 +113,14 @@
                         if (recording) stopCapture();
                     }, DURATION * 1000);
                 } else {
-                    startSimulatedPPG();
+                    document.getElementById('status').textContent = '❌ Camera API unavailable. Use HTTPS or a browser with camera support.';
                 }
             } catch (err) {
-                console.warn("Camera access fallback:", err);
-                document.getElementById('status').textContent = 'Camera blocked or denied. Running physiological optical PPG simulation...';
-                startSimulatedPPG();
+                console.warn("Camera access error:", err);
+                document.getElementById('status').textContent = '❌ Camera access denied or unavailable. Please allow camera permission and retry.';
+                document.getElementById('startBtn').disabled = false;
+                document.getElementById('stopBtn').disabled = true;
             }
-        }
-
-        function startSimulatedPPG() {
-            recording = true;
-            frames = [];
-            startTime = Date.now();
-            document.getElementById('startBtn').disabled = true;
-            document.getElementById('stopBtn').disabled = false;
-            document.getElementById('status').textContent = 'Simulating optical pulse wave capture...';
-
-            const simInterval = setInterval(() => {
-                if (!recording) {
-                    clearInterval(simInterval);
-                    return;
-                }
-                const elapsedMs = Date.now() - startTime;
-                const t = elapsedMs / 1000;
-                // Synthetic red channel modulation with standard resting heart pulse (~72 bpm = 1.2 Hz)
-                const pulse = 180 + Math.sin(t * 2 * Math.PI * 1.2) * 15 + Math.sin(t * 4 * Math.PI * 1.2) * 4 + (Math.random() - 0.5) * 1.5;
-                frames.push({ t: elapsedMs, r: pulse });
-            }, 33); // ~30 fps
-
-            timerInterval = setInterval(updateTimer, 1000);
-
-            setTimeout(() => {
-                if (recording) {
-                    clearInterval(simInterval);
-                    stopCapture();
-                }
-            }, DURATION * 1000);
         }
 
         function captureFrame() {
@@ -471,18 +313,23 @@
             document.getElementById('results').classList.add('show');
             document.getElementById('status').textContent = '✅ Analysis complete! HR: ' + Math.round(heartRate) + ' bpm';
             
-            sendToBackend(heartRate, sdnn, rmssd, beatsDetected);
+            sendToBackend(heartRate, sdnn, rmssd, beatsDetected, rawValues, timestamps, fps);
         }
 
-        function sendToBackend(hr, sdnn, rmssd, beats) {
+        function sendToBackend(hr, sdnn, rmssd, beats, samples, timestamps, fps) {
+            const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
             const data = {
+                session_id: captureSid,
                 heart_rate_bpm: Math.round(hr),
                 sdnn_ms: parseFloat(sdnn.toFixed(2)),
                 rmssd_ms: parseFloat(rmssd.toFixed(2)),
                 pnn50_pct: 0,
                 lf_hf_ratio: 1.0,
                 stiffness_index: null,
-                reflection_index: null
+                reflection_index: null,
+                samples: samples || [],
+                timestamps: timestamps || [],
+                fps: fps || 30
             };
             
             fetch('/analyze-ppg', {
@@ -492,7 +339,8 @@
             })
             .then(r => r.json())
             .then(result => {
-                document.getElementById('status').textContent = '✅ Sent to backend! HR: ' + Math.round(hr) + ' bpm';
+                const riskPct = result.ppg_risk_probability ? ` | CNN Risk: ${(result.ppg_risk_probability * 100).toFixed(1)}%` : '';
+                document.getElementById('status').textContent = `✅ Synced to 1D-CNN & Telemetry! HR: ${Math.round(hr)} bpm${riskPct}`;
             })
             .catch(err => {
                 console.log('Backend not available: ' + err.message);
@@ -504,7 +352,7 @@
         if (window.location.protocol === 'http:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
             const banner = document.getElementById('httpsBanner');
             if (banner) {
-                banner.style.display = 'block';
+                banner.classList.remove('is-hidden');
                 document.getElementById('httpsLink').href = 'https://' + window.location.host + window.location.pathname;
             }
         }

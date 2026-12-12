@@ -1,23 +1,30 @@
 """
 CardioRisk AI - Model Loader
-Handles loading of TensorFlow models without direct TF import issues.
+Handles loading of TensorFlow / legacy Keras 2 models cleanly and provides fast inference helpers.
 """
 import os
-import numpy as np
-import joblib
-import pickle
 import sys
+import joblib
+import numpy as np
+from typing import Any, Optional
 
-from typing import Any
+# Configure clean TensorFlow runtime before import
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+os.environ.setdefault("TF_ENABLE_ONEDNN_OPTS", "0")
+os.environ.setdefault("TF_USE_LEGACY_KERAS", "1")
 
-# Try importing TensorFlow with error handling
 tf: Any = None
 keras: Any = None
+TF_AVAILABLE = False
+
 try:
     import tensorflow as tf  # type: ignore
-    from tensorflow import keras  # type: ignore
+    try:
+        import tf_keras as keras  # type: ignore
+    except ImportError:
+        from tensorflow import keras  # type: ignore
     TF_AVAILABLE = True
-    print("[OK] TensorFlow loaded successfully")
+    print(f"[OK] TensorFlow {getattr(tf, '__version__', '')} + Keras {getattr(keras, '__version__', '')} loaded successfully")
 except ImportError as e:
     tf = None
     keras = None
@@ -33,9 +40,9 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 backend_dir = os.path.dirname(current_dir)
 project_root = os.path.dirname(backend_dir)
 
+
 def load_model_safe(model_path: str):
-    """Load a model safely, handling different formats."""
-    # Resolve relative path if needed
+    """Load a model safely, handling .keras, .h5, and .pkl/.joblib formats."""
     if not os.path.isabs(model_path):
         resolved_path = os.path.join(project_root, model_path)
         if not os.path.exists(resolved_path) and os.path.exists(model_path):
@@ -51,7 +58,7 @@ def load_model_safe(model_path: str):
         if keras is not None:
             try:
                 model = keras.models.load_model(resolved_path, compile=False)
-                print(f"[OK] Loaded TF model from {resolved_path}")
+                print(f"[OK] Loaded TF/Keras model from {resolved_path} (input={getattr(model, 'input_shape', None)})")
                 return model
             except Exception as e:
                 print(f"[INFO] Could not load TF model {resolved_path}: {e}")
@@ -71,15 +78,44 @@ def load_model_safe(model_path: str):
         print(f"[INFO] Unknown model format: {resolved_path}")
         return None
 
-# Load models with fallback
+
+def predict_tensor_fast(model: Any, tensor: np.ndarray) -> np.ndarray:
+    """
+    Fast single-sample forward inference avoiding Keras .predict() dataset-wrapping
+    and tf.function retracing overhead during real-time requests.
+    """
+    arr = np.asarray(tensor, dtype=np.float32)
+    try:
+        if tf is not None:
+            out = model(tf.convert_to_tensor(arr), training=False)
+            return out.numpy() if hasattr(out, "numpy") else np.asarray(out)
+        return np.asarray(model.predict(arr, verbose=0))
+    except Exception:
+        return np.asarray(model.predict(arr, verbose=0))
+
+
+def warmup_keras_model(model: Optional[Any]) -> None:
+    """Run one dummy forward pass so TF graph tracing completes at startup."""
+    if model is None:
+        return
+    try:
+        in_shape = getattr(model, "input_shape", None)
+        if not in_shape or len(in_shape) < 2:
+            return
+        concrete_shape = [1 if d is None else int(d) for d in in_shape]
+        dummy = np.zeros(concrete_shape, dtype=np.float32)
+        _ = predict_tensor_fast(model, dummy)
+    except Exception:
+        pass
+
+
 def load_models():
-    """Load all models with graceful fallback."""
-    models = {}
-    
-    # Tabular model
+    """Load all primary models with graceful fallback."""
+    models: dict[str, Any] = {}
+
     tabular_path = os.path.join(project_root, "models", "tabular", "best_tabular_model.pkl")
     scaler_path = os.path.join(project_root, "models", "tabular", "scaler.pkl")
-    
+
     if os.path.exists(tabular_path):
         try:
             models['tabular'] = joblib.load(tabular_path)
@@ -90,7 +126,7 @@ def load_models():
     else:
         models['tabular'] = None
         print("[INFO] Tabular model not found")
-    
+
     if os.path.exists(scaler_path):
         try:
             models['scaler'] = joblib.load(scaler_path)
@@ -101,12 +137,12 @@ def load_models():
     else:
         models['scaler'] = None
         print("[INFO] Scaler not found")
-    
-    # ECG model (try to load if TF available)
+
+    # 12-Lead ECG 1D-CNN
     ecg_path = os.path.join(project_root, "models", "ecg", "ecg_cnn_final.keras")
     models['ecg'] = load_model_safe(ecg_path)
-    
-    # Heart Sound model
+
+    # Heart Sound 2D-CNN (prefer .keras which loads cleanly under tf_keras)
     hs_keras = os.path.join(project_root, "models", "audio", "heart_sound_cnn.keras")
     hs_h5 = os.path.join(project_root, "models", "audio", "heart_sound_cnn.h5")
     hs_path = hs_keras if os.path.exists(hs_keras) else hs_h5
@@ -123,5 +159,5 @@ def load_models():
     # Retinal Fundus U-Net Model
     retinal_path = os.path.join(project_root, "models", "retinal_unet_model.keras")
     models['retinal'] = load_model_safe(retinal_path)
-    
+
     return models

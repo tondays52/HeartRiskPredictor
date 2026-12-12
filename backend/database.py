@@ -48,6 +48,27 @@ def init_db():
             FOREIGN KEY (patient_id) REFERENCES patients(id)
         )
     ''')
+
+    # Cross-process cache for live mobile QR / desktop browser sensor captures (session-isolated)
+    cursor.execute("PRAGMA table_info(latest_captures)")
+    lc_cols = [c[1] for c in cursor.fetchall()]
+    if lc_cols and "session_id" not in lc_cols:
+        cursor.execute("DROP TABLE IF EXISTS latest_captures")
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS latest_captures (
+            session_id TEXT NOT NULL DEFAULT 'default',
+            modality TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            source TEXT,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (session_id, modality)
+        )
+    ''')
+    try:
+        cursor.execute('PRAGMA journal_mode=WAL')
+    except Exception:
+        pass
     
     conn.commit()
     conn.close()
@@ -327,6 +348,146 @@ def clear_database():
     conn.commit()
     conn.close()
     print("[SUCCESS] Database cleared!")
+
+
+def save_latest_capture(
+    modality: str,
+    payload: Dict[str, Any],
+    source: str = "sensor",
+    session_id: str = "default",
+) -> str:
+    """Persist latest sensor/voice capture across HTTP (:8000) and HTTPS (:8443) workers, scoped by session_id."""
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    updated_at = datetime.now().isoformat(timespec="seconds")
+    sid = str(session_id or "default").strip() or "default"
+    conn = sqlite3.connect(DB_PATH, timeout=5.0)
+    try:
+        cursor = conn.cursor()
+        cursor.execute('''
+            INSERT INTO latest_captures (session_id, modality, payload_json, source, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(session_id, modality) DO UPDATE SET
+                payload_json = excluded.payload_json,
+                source = excluded.source,
+                updated_at = excluded.updated_at
+        ''', (sid, str(modality).lower().strip(), json.dumps(payload), source, updated_at))
+        conn.commit()
+    finally:
+        conn.close()
+    return updated_at
+
+
+def get_latest_captures(
+    modality: Optional[str] = None,
+    session_id: str = "default",
+) -> Dict[str, Any]:
+    """Retrieve latest synced mobile/desktop capture(s) for a specific session_id from SQLite."""
+    if not os.path.exists(DB_PATH):
+        return {}
+    sid = str(session_id or "default").strip() or "default"
+    conn = sqlite3.connect(DB_PATH, timeout=5.0)
+    try:
+        cursor = conn.cursor()
+        if modality:
+            cursor.execute(
+                "SELECT modality, payload_json, source, updated_at FROM latest_captures WHERE session_id = ? AND modality = ?",
+                (sid, str(modality).lower().strip())
+            )
+        else:
+            cursor.execute(
+                "SELECT modality, payload_json, source, updated_at FROM latest_captures WHERE session_id = ?",
+                (sid,)
+            )
+        rows = cursor.fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    finally:
+        conn.close()
+
+    out: Dict[str, Any] = {}
+    for mod, p_json, src, ts in rows:
+        try:
+            payload = json.loads(p_json)
+        except Exception:
+            payload = {}
+        out[mod] = {"modality": mod, "session_id": sid, "source": src, "updated_at": ts, "data": payload}
+    return out.get(str(modality).lower().strip(), {}) if modality else out
+
+
+def clear_latest_captures(
+    modality: Optional[str] = None,
+    session_id: str = "default",
+) -> None:
+    """Clear stored latest captures (all or a specific modality) for a session_id."""
+    if not os.path.exists(DB_PATH):
+        return
+    sid = str(session_id or "default").strip() or "default"
+    conn = sqlite3.connect(DB_PATH, timeout=5.0)
+    try:
+        cursor = conn.cursor()
+        if modality:
+            cursor.execute(
+                "DELETE FROM latest_captures WHERE session_id = ? AND modality = ?",
+                (sid, str(modality).lower().strip()),
+            )
+        else:
+            cursor.execute("DELETE FROM latest_captures WHERE session_id = ?", (sid,))
+        conn.commit()
+    except sqlite3.OperationalError:
+        pass
+    finally:
+        conn.close()
+
+def recalibrate_risk_categories() -> int:
+    """Recalculate clinical risk tier labels across all persisted assessments."""
+    init_db()
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute('''
+        UPDATE assessments
+        SET risk_category = CASE
+            WHEN fused_risk_score < 30.0 THEN 'Low Risk'
+            WHEN fused_risk_score < 60.0 THEN 'Moderate Risk'
+            ELSE 'High Risk'
+        END
+    ''')
+    updated = cursor.rowcount
+    conn.commit()
+    conn.close()
+    return int(updated or 0)
+
+
+def add_followup_assessment(patient_id: int, result: Dict[str, Any]) -> int:
+    """Insert a follow-up visit assessment for an existing patient_id."""
+    init_db()
+    ci = result.get('confidence_interval')
+    ci_dict = ci if isinstance(ci, dict) else {}
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    cursor.execute("SELECT 1 FROM patients WHERE id = ?", (int(patient_id),))
+    if not cursor.fetchone():
+        conn.close()
+        raise ValueError(f"Patient {patient_id} not found")
+    cursor.execute('''
+        INSERT INTO assessments (
+            patient_id, risk_score, fused_risk_score, risk_category,
+            confidence_lower, confidence_upper, modalities_used, raw_data
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (
+        int(patient_id),
+        float(result.get('risk_score', 50.0)),
+        float(result.get('fused_risk_score', 50.0)),
+        str(result.get('risk_category', 'Moderate Risk')),
+        float(ci_dict.get('lower', 40.0)),
+        float(ci_dict.get('upper', 60.0)),
+        json.dumps(result.get('modalities_used', ['tabular'])),
+        json.dumps(result),
+    ))
+    assessment_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    return int(assessment_id or 0)
+
 
 if __name__ == "__main__":
     init_db()

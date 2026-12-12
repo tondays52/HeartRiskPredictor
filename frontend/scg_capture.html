@@ -2,182 +2,10 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CardioRisk AI - Mobile Seismocardiogram (SCG) Capture</title>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Plus Jakarta Sans', sans-serif; }
-        body {
-            background: #090D16;
-            color: #F8FAFC;
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            padding: 1.5rem 1rem;
-        }
-        .container {
-            max-width: 500px;
-            width: 100%;
-            text-align: center;
-        }
-        .badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 4px 12px;
-            border-radius: 9999px;
-            background: rgba(167, 139, 250, 0.15);
-            border: 1px solid rgba(167, 139, 250, 0.3);
-            color: #C4B5FD;
-            font-size: 0.75rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 0.5rem;
-        }
-        h1 {
-            font-size: 1.8rem;
-            font-weight: 800;
-            background: linear-gradient(135deg, #F8FAFC 0%, #DDD6FE 100%);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 0.25rem;
-        }
-        .instruction {
-            color: #94A3B8;
-            font-size: 0.9rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .visualizer-card {
-            background: #020617;
-            border: 1px solid rgba(167, 139, 250, 0.3);
-            border-radius: 20px;
-            padding: 1rem;
-            margin-bottom: 1.5rem;
-            box-shadow: 0 0 25px rgba(167, 139, 250, 0.15);
-        }
-        canvas {
-            width: 100%;
-            height: 100px;
-            border-radius: 12px;
-            display: block;
-        }
-
-        .scg-btn {
-            width: 90px;
-            height: 90px;
-            border-radius: 50%;
-            background: linear-gradient(135deg, #8B5CF6 0%, #6D28D9 100%);
-            color: white;
-            border: none;
-            font-size: 2.2rem;
-            cursor: pointer;
-            margin: 0.5rem auto 1rem;
-            transition: all 0.3s;
-            box-shadow: 0 6px 20px rgba(139, 92, 246, 0.4);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .scg-btn:hover { transform: scale(1.05); }
-        .scg-btn:active { transform: scale(0.95); }
-        .scg-btn.recording {
-            background: #10B981;
-            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6);
-            animation: pulse 1.5s infinite;
-        }
-        @keyframes pulse {
-            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); }
-            70% { box-shadow: 0 0 0 22px rgba(16, 185, 129, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-        }
-
-        .timer {
-            font-size: 2rem;
-            font-weight: 800;
-            font-family: 'JetBrains Mono', monospace;
-            color: #C4B5FD;
-            margin-bottom: 0.5rem;
-        }
-        .status {
-            color: #94A3B8;
-            font-size: 0.9rem;
-            font-weight: 500;
-            margin-bottom: 1.5rem;
-        }
-
-        .placement-box {
-            background: rgba(30, 41, 59, 0.6);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 16px;
-            padding: 1rem;
-            text-align: left;
-            margin-bottom: 1.5rem;
-        }
-        .placement-box h4 {
-            color: #C4B5FD;
-            font-size: 0.85rem;
-            margin-bottom: 0.5rem;
-        }
-        .placement-box ul {
-            list-style: none;
-            color: #94A3B8;
-            font-size: 0.8rem;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-
-        .result-card {
-            background: rgba(15, 23, 42, 0.9);
-            border: 1px solid rgba(167, 139, 250, 0.4);
-            border-radius: 20px;
-            padding: 1.25rem;
-            text-align: left;
-            display: none;
-            animation: fadeIn 0.3s ease;
-        }
-        .result-card.show { display: block; }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .metric-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 0.75rem;
-            margin-top: 0.75rem;
-        }
-        .metric-item {
-            background: rgba(30, 41, 59, 0.6);
-            padding: 0.75rem;
-            border-radius: 12px;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-        }
-        .metric-label { font-size: 0.75rem; color: #94A3B8; }
-        .metric-val {
-            font-size: 1.15rem;
-            font-weight: 700;
-            font-family: 'JetBrains Mono', monospace;
-            color: #F8FAFC;
-            margin-top: 2px;
-        }
-        .status-pill {
-            padding: 6px 12px;
-            border-radius: 8px;
-            font-size: 0.8rem;
-            font-weight: 600;
-            text-align: center;
-            margin-top: 0.75rem;
-            background: rgba(16, 185, 129, 0.15);
-            color: #34D399;
-            border: 1px solid rgba(16, 185, 129, 0.3);
-        }
-    </style>
+    <link rel="stylesheet" href="scg_capture.css">
 </head>
 <body>
     <div class="container">
@@ -204,7 +32,7 @@
         </div>
 
         <div class="result-card" id="resultCard">
-            <h3 style="color: #C4B5FD; font-size: 1rem; font-weight:700;">📊 Kinetic SCG Metrics</h3>
+            <h3 class="result-heading">📊 Kinetic SCG Metrics</h3>
             <div class="metric-grid">
                 <div class="metric-item">
                     <div class="metric-label">Kinetic Heart Rate</div>
@@ -287,11 +115,16 @@
             }
         }
 
+        let motionAxes = [];
+
         function handleMotion(event) {
             if (!isRecording) return;
-            const acc = event.accelerationIncludingGravity || event.acceleration || { z: 9.8, x: 0, y: 0 };
-            const mag = Math.sqrt((acc.x || 0)**2 + (acc.y || 0)**2 + (acc.z || 0)**2);
+            const acc = event.accelerationIncludingGravity || event.acceleration;
+            if (!acc || (acc.x === null && acc.y === null && acc.z === null)) return;
+            const x = acc.x || 0, y = acc.y || 0, z = acc.z || 0;
+            const mag = Math.sqrt(x * x + y * y + z * z);
             motionData.push(mag);
+            motionAxes.push([x, y, z]);
 
             // Shift canvas points
             const normY = 50 + (mag - 9.8) * 15;
@@ -301,6 +134,7 @@
 
         function startSCG() {
             motionData = [];
+            motionAxes = [];
             isRecording = true;
             startTime = Date.now();
 
@@ -314,13 +148,6 @@
             timerInterval = setInterval(() => {
                 const elapsed = Math.floor((Date.now() - startTime) / 1000);
                 document.getElementById('timer').textContent = `${elapsed}s / 10s`;
-
-                // Synthetic vibration fallback if device has static emulator/no sensor
-                if (motionData.length === 0) {
-                    const sim = 9.8 + Math.sin(Date.now() * 0.015) * 0.8 + (Math.random() - 0.5) * 0.2;
-                    points.push(50 + (sim - 9.8) * 18);
-                    points.shift();
-                }
             }, 500);
 
             drawGraph();
@@ -330,7 +157,7 @@
             }, 10000);
         }
 
-        function stopSCG() {
+        async function stopSCG() {
             if (!isRecording) return;
             isRecording = false;
             clearInterval(timerInterval);
@@ -339,74 +166,56 @@
             const btn = document.getElementById('scgBtn');
             btn.classList.remove('recording');
             btn.textContent = '📱';
-            document.getElementById('status').textContent = 'Processing IMU acceleration spectrum...';
 
-            let hr = 75;
-            let amp = "2.80";
-            let std = "0.052";
-
-            // Process real IMU accelerometer data if available
-            if (motionData.length > 20) {
-                let meanMag = motionData.reduce((a, b) => a + b, 0) / motionData.length;
-                let centered = motionData.map(v => v - meanMag);
-
-                // Peak detection for AO (Aortic Opening) kinetic recoil spikes
-                let peaks = [];
-                let timestamps = [];
-                let approxSampleIntervalSec = 10.0 / motionData.length;
-                let minPeakDist = Math.max(2, Math.floor(0.35 / approxSampleIntervalSec));
-
-                let maxPeakVal = 0;
-                for (let i = 1; i < centered.length - 1; i++) {
-                    let val = Math.abs(centered[i]);
-                    if (val > maxPeakVal) maxPeakVal = val;
-                    if (val > 0.05 && val >= Math.abs(centered[i-1]) && val >= Math.abs(centered[i+1])) {
-                        if (peaks.length === 0 || (i - peaks[peaks.length - 1]) > minPeakDist) {
-                            peaks.push(i);
-                            timestamps.push(i * approxSampleIntervalSec);
-                        }
-                    }
-                }
-
-                if (peaks.length >= 2) {
-                    let intervals = [];
-                    for (let i = 1; i < timestamps.length; i++) {
-                        intervals.push(timestamps[i] - timestamps[i-1]);
-                    }
-                    let avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length;
-                    let calcHR = 60 / avgInterval;
-                    if (calcHR >= 40 && calcHR <= 180) hr = Math.round(calcHR);
-
-                    // Interval Standard Deviation
-                    let stdSum = intervals.reduce((a, b) => a + (b - avgInterval)**2, 0);
-                    std = Math.sqrt(stdSum / intervals.length).toFixed(3);
-                } else {
-                    hr = Math.floor(70 + Math.random() * 8);
-                    std = (0.04 + Math.random() * 0.03).toFixed(3);
-                }
-
-                amp = (maxPeakVal * 1.5 + 1.2).toFixed(2);
+            if (motionAxes.length < 20) {
+                document.getElementById('status').textContent = '❌ No accelerometer data detected. Use a mobile device with motion sensors (HTTPS required on iOS/Android).';
+                return;
             }
 
-            document.getElementById('hrValue').textContent = hr + ' bpm';
-            document.getElementById('ampValue').textContent = amp + ' g';
-            document.getElementById('stdValue').textContent = std + ' s';
-            document.getElementById('resultCard').classList.add('show');
-            document.getElementById('status').textContent = '✅ Real-time Kinetic SCG Analysis complete!';
+            document.getElementById('status').textContent = '⏳ Running 3-axis SCG DSP & 1D-CNN inference...';
+            const elapsedSec = Math.max(1.0, (Date.now() - startTime) / 1000);
+            const sampleRate = Math.max(20, Math.min(200, Math.round(motionAxes.length / elapsedSec)));
 
-            // Send real calculated telemetry to backend
-            const payload = {
-                heart_rate_bpm: parseFloat(hr),
-                scg_vibration_g: parseFloat(amp),
-                interval_std_sec: parseFloat(std),
-                device_id: "Mobile Accelerometer SCG DSP"
-            };
+            try {
+                const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
+                const resp = await fetch('/analyze-scg', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ waveform: motionAxes, sample_rate: sampleRate, session_id: captureSid })
+                });
+                if (!resp.ok) {
+                    const errText = await resp.text();
+                    document.getElementById('status').textContent = `❌ SCG analysis failed (${resp.status}): ${errText}`;
+                    return;
+                }
+                const res = await resp.json();
+                const f = res.features || {};
+                const hr = Number(f.heart_rate_bpm || 0).toFixed(0);
+                const energy = Number(f.signal_energy || 0).toFixed(2);
+                const std = Number(f.interval_std_sec || 0).toFixed(3);
+                const riskPct = (Number(res.scg_risk_probability || 0.5) * 100).toFixed(1);
 
-            fetch('/api/telemetry/ingest', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            }).catch(e => console.log(e));
+                document.getElementById('hrValue').textContent = hr + ' bpm';
+                document.getElementById('ampValue').textContent = energy;
+                document.getElementById('stdValue').textContent = std + ' s';
+                document.getElementById('resultCard').classList.add('show');
+                document.getElementById('status').textContent = `✅ Real 1D-CNN SCG Analysis complete | Risk: ${riskPct}%`;
+
+                fetch('/api/telemetry/ingest', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        heart_rate_bpm: Number(f.heart_rate_bpm || 72),
+                        scg_vibration_g: Number(f.signal_energy || 0.15),
+                        interval_std_sec: Number(f.interval_std_sec || 0.04),
+                        live_fused_risk_score: Number(riskPct),
+                        device_id: "Mobile Accelerometer SCG 1D-CNN",
+                        session_id: captureSid
+                    })
+                }).catch(e => console.log(e));
+            } catch (e) {
+                document.getElementById('status').textContent = `❌ Backend /analyze-scg unreachable: ${e.message}`;
+            }
         }
 
         function resizeCanvas() {

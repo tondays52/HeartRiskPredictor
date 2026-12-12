@@ -15,7 +15,9 @@ import warnings
 warnings.filterwarnings('ignore')
 
 # Config
-DATA_DIR = r"C:\Users\tonda\Desktop\dataset\ptb-xl-a-large-publicly-available-electrocardiography-dataset-1.0.3"
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_DATASET_ROOT = os.path.abspath(os.path.join(_PROJECT_ROOT, "..", "Datasets", "dataset"))
+DATA_DIR = os.path.join(_DATASET_ROOT, "ptb-xl-a-large-publicly-available-electrocardiography-dataset-1.0.3")
 RECORDS_DIR = os.path.join(DATA_DIR, "records500")
 CSV_PATH = os.path.join(DATA_DIR, "ptbxl_database.csv")
 FIXED_LENGTH = 5000  # 10 seconds at 500 Hz

@@ -2,241 +2,10 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CardioRisk AI - Mobile Retinal Fundus Capture</title>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Plus Jakarta Sans', sans-serif; }
-        body {
-            background: #090D16;
-            color: #F8FAFC;
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            padding: 1.25rem 1rem;
-        }
-        .container {
-            max-width: 520px;
-            width: 100%;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-        }
-        .header {
-            text-align: center;
-            margin-bottom: 1.25rem;
-        }
-        .badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 4px 12px;
-            border-radius: 9999px;
-            background: rgba(14, 165, 233, 0.15);
-            border: 1px solid rgba(14, 165, 233, 0.3);
-            color: #38BDF8;
-            font-size: 0.75rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 0.5rem;
-        }
-        h1 {
-            font-size: 1.6rem;
-            font-weight: 800;
-            background: linear-gradient(135deg, #F8FAFC 0%, #94A3B8 100%);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        .subtitle {
-            color: #94A3B8;
-            font-size: 0.85rem;
-            margin-top: 0.25rem;
-        }
-
-        /* Camera / Viewport Area */
-        .viewport-wrapper {
-            position: relative;
-            width: 100%;
-            aspect-ratio: 1 / 1;
-            max-width: 380px;
-            background: #020617;
-            border-radius: 24px;
-            overflow: hidden;
-            border: 2px solid rgba(56, 189, 248, 0.3);
-            box-shadow: 0 0 30px rgba(14, 165, 233, 0.15);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin-bottom: 1.25rem;
-        }
-        video, canvas {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-        }
-        .reticle-overlay {
-            position: absolute;
-            inset: 0;
-            pointer-events: none;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .reticle-circle {
-            width: 75%;
-            height: 75%;
-            border: 2px dashed rgba(56, 189, 248, 0.6);
-            border-radius: 50%;
-            position: relative;
-            animation: rotateGuide 20s linear infinite;
-        }
-        .reticle-crosshair {
-            position: absolute;
-            width: 20px;
-            height: 20px;
-            border-top: 2px solid #38BDF8;
-            border-left: 2px solid #38BDF8;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-        }
-        @keyframes rotateGuide {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
-        }
-
-        .guide-box {
-            background: rgba(30, 41, 59, 0.7);
-            backdrop-filter: blur(10px);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 16px;
-            padding: 1rem;
-            width: 100%;
-            margin-bottom: 1.25rem;
-        }
-        .guide-box h4 {
-            font-size: 0.85rem;
-            color: #38BDF8;
-            margin-bottom: 0.5rem;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-        .guide-box ul {
-            list-style: none;
-            font-size: 0.8rem;
-            color: #94A3B8;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-
-        .controls {
-            display: flex;
-            gap: 0.75rem;
-            width: 100%;
-            margin-bottom: 1.25rem;
-        }
-        .btn {
-            flex: 1;
-            padding: 0.85rem 1rem;
-            border-radius: 14px;
-            border: none;
-            font-weight: 700;
-            font-size: 0.9rem;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            transition: all 0.2s ease;
-        }
-        .btn-primary {
-            background: linear-gradient(135deg, #0284C7 0%, #0369A1 100%);
-            color: white;
-            box-shadow: 0 4px 14px rgba(2, 132, 199, 0.4);
-        }
-        .btn-primary:active { transform: scale(0.97); }
-        .btn-secondary {
-            background: rgba(51, 65, 85, 0.6);
-            color: #F1F5F9;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-        }
-        .btn-torch {
-            background: rgba(245, 158, 11, 0.15);
-            color: #FBBF24;
-            border: 1px solid rgba(245, 158, 11, 0.3);
-        }
-        .btn-torch.active {
-            background: #F59E0B;
-            color: #0F172A;
-        }
-
-        /* Results Card */
-        .result-card {
-            background: rgba(15, 23, 42, 0.9);
-            border: 1px solid rgba(56, 189, 248, 0.3);
-            border-radius: 20px;
-            padding: 1.25rem;
-            width: 100%;
-            display: none;
-            animation: fadeIn 0.3s ease;
-        }
-        .result-card.show { display: block; }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .result-title {
-            font-size: 1rem;
-            font-weight: 700;
-            color: #38BDF8;
-            margin-bottom: 0.75rem;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .metric-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 0.75rem;
-            margin-bottom: 1rem;
-        }
-        .metric-item {
-            background: rgba(30, 41, 59, 0.6);
-            padding: 0.75rem;
-            border-radius: 12px;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-        }
-        .metric-label {
-            font-size: 0.75rem;
-            color: #94A3B8;
-        }
-        .metric-val {
-            font-size: 1.15rem;
-            font-weight: 700;
-            font-family: 'JetBrains Mono', monospace;
-            color: #F8FAFC;
-            margin-top: 2px;
-        }
-
-        .status-pill {
-            padding: 6px 12px;
-            border-radius: 8px;
-            font-size: 0.8rem;
-            font-weight: 600;
-            text-align: center;
-            margin-top: 0.5rem;
-        }
-        .status-success {
-            background: rgba(16, 185, 129, 0.15);
-            color: #34D399;
-            border: 1px solid rgba(16, 185, 129, 0.3);
-        }
-    </style>
+    <link rel="stylesheet" href="retinal_capture.css">
 </head>
 <body>
     <div class="container">
@@ -246,15 +15,15 @@
             <p class="subtitle">Use smartphone camera or ophthalmoscope lens attachment</p>
         </div>
 
-        <div id="httpsBanner" style="display:none; background:rgba(56,189,248,0.15); border:1px solid #38BDF8; color:#E0F2FE; padding:10px 14px; border-radius:12px; margin-bottom:15px; font-size:0.82rem; line-height:1.5;">
+        <div id="httpsBanner" class="https-banner is-hidden">
             🔒 <strong>iOS Camera Security:</strong> Apple Safari requires HTTPS to access camera stream.<br>
-            <a id="httpsLink" href="#" style="color:#38BDF8; font-weight:bold; text-decoration:underline;">👉 Tap here to enable Camera via HTTPS</a><br>
-            <small style="color:#94A3B8;">(Tap 'Show Details' &rarr; 'visit this website' on the certificate screen)</small>
+            <a id="httpsLink" href="#" class="https-link">👉 Tap here to enable Camera via HTTPS</a><br>
+            <small class="https-note">(Tap 'Show Details' &rarr; 'visit this website' on the certificate screen)</small>
         </div>
 
         <div class="viewport-wrapper">
-            <video id="videoElement" autoplay playsinline muted></video>
-            <canvas id="canvasElement" style="display:none;"></canvas>
+            <video id="videoElement" autoplay muted></video>
+            <canvas id="canvasElement" class="is-hidden"></canvas>
             <div class="reticle-overlay" id="reticle">
                 <div class="reticle-circle">
                     <div class="reticle-crosshair"></div>
@@ -272,7 +41,7 @@
             <button class="btn btn-secondary" onclick="document.getElementById('fileInput').click()">
                 📁 Upload
             </button>
-            <input type="file" id="fileInput" accept="image/*" capture="environment" style="display:none;" onchange="handleFileUpload(event)">
+            <input type="file" id="fileInput" accept="image/*" class="is-hidden" onchange="handleFileUpload(event)" aria-label="Upload retinal fundus image">
         </div>
 
         <div class="guide-box">
@@ -287,7 +56,7 @@
         <div class="result-card" id="resultCard">
             <div class="result-title">
                 <span>Microvascular Biomarkers</span>
-                <span style="font-size:0.75rem; color:#34D399;">U-Net Segmented</span>
+                <span class="result-badge">U-Net Segmented</span>
             </div>
             <div class="metric-grid">
                 <div class="metric-item">
@@ -330,6 +99,9 @@
                 if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
                     currentStream = await navigator.mediaDevices.getUserMedia(constraints);
                     const video = document.getElementById('videoElement');
+                    video.playsInline = true;
+                    video.setAttribute('playsinline', 'true');
+                    video.setAttribute('webkit-playsinline', 'true');
                     video.srcObject = currentStream;
 
                     const track = currentStream.getVideoTracks()[0];
@@ -392,32 +164,43 @@
             reader.readAsDataURL(file);
         }
 
-        function processRetinalImageData(canvas) {
-            // Simulated fast optical vessel segmentation & feature extraction
-            const density = (0.10 + Math.random() * 0.08).toFixed(3);
-            const tortuosity = (0.20 + Math.random() * 0.25).toFixed(3);
-            const caliber = (4.0 + Math.random() * 2.0).toFixed(1);
-            const branches = Math.floor(22 + Math.random() * 20);
-
-            document.getElementById('resDensity').textContent = density;
-            document.getElementById('resTortuosity').textContent = tortuosity;
-            document.getElementById('resCaliber').textContent = caliber + " px";
-            document.getElementById('resBranches').textContent = branches;
-
+        async function processRetinalImageData(canvas) {
+            const syncEl = document.getElementById('syncStatus');
+            syncEl.textContent = '⏳ Running Retinal U-Net vessel segmentation...';
             document.getElementById('resultCard').classList.add('show');
 
-            // Send telemetry payload to backend
-            const payload = {
-                heart_rate_bpm: 74.0,
-                scg_vibration_g: 0.15,
-                device_id: "Mobile Retinal Camera"
-            };
+            // Resize to compact 256x256 PNG for fast U-Net inference
+            const tmp = document.createElement('canvas');
+            tmp.width = 256;
+            tmp.height = 256;
+            tmp.getContext('2d').drawImage(canvas, 0, 0, 256, 256);
+            const dataUrl = tmp.toDataURL('image/png');
 
-            fetch('/api/telemetry/ingest', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            }).catch(e => console.log("Backend telemetry note:", e));
+            try {
+                const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
+                const resp = await fetch('/analyze-retinal', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image_base64: dataUrl, session_id: captureSid })
+                });
+                if (resp.ok) {
+                    const res = await resp.json();
+                    const f = res.features || {};
+                    document.getElementById('resDensity').textContent = Number(f.vessel_density || 0).toFixed(4);
+                    document.getElementById('resTortuosity').textContent = Number(f.tortuosity_index || 0).toFixed(4);
+                    document.getElementById('resCaliber').textContent = Number(f.mean_vessel_width_px || 0).toFixed(2) + " px";
+                    document.getElementById('resBranches').textContent = f.branch_points ?? 0;
+                    syncEl.textContent = `✅ ${res.unet_used ? 'U-Net Segmented' : 'Morphometry'} | Retinal Risk: ${(res.retinal_risk * 100).toFixed(1)}% (Synced)`;
+                    return;
+                }
+                syncEl.textContent = `❌ Backend /analyze-retinal returned HTTP ${resp.status}.`;
+            } catch (e) {
+                syncEl.textContent = `❌ Backend /analyze-retinal unreachable (${e.message}). Start FastAPI for U-Net segmentation.`;
+            }
+            document.getElementById('resDensity').textContent = '--';
+            document.getElementById('resTortuosity').textContent = '--';
+            document.getElementById('resCaliber').textContent = '--';
+            document.getElementById('resBranches').textContent = '--';
         }
 
         window.addEventListener('DOMContentLoaded', initCamera);
@@ -426,7 +209,7 @@
         if (window.location.protocol === 'http:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
             const banner = document.getElementById('httpsBanner');
             if (banner) {
-                banner.style.display = 'block';
+                banner.classList.remove('is-hidden');
                 document.getElementById('httpsLink').href = 'https://' + window.location.host + window.location.pathname;
             }
         }

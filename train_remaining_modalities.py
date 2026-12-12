@@ -28,8 +28,9 @@ Dense = keras.layers.Dense
 Dropout = keras.layers.Dropout
 Flatten = keras.layers.Flatten
 
-DATASET_ROOT = r"C:\Users\tonda\Desktop\dataset"
-OUTPUT_DIR = r"C:\Users\tonda\Desktop\hrp\models_scaled"
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+DATASET_ROOT = os.path.abspath(os.path.join(PROJECT_ROOT, "..", "Datasets", "dataset"))
+OUTPUT_DIR = os.path.join(PROJECT_ROOT, "models_scaled")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # ==========================================================

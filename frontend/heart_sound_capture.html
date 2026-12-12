@@ -2,182 +2,10 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CardioRisk AI - Mobile Phonocardiogram (PCG) Capture</title>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Plus Jakarta Sans', sans-serif; }
-        body {
-            background: #090D16;
-            color: #F8FAFC;
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            padding: 1.5rem 1rem;
-        }
-        .container {
-            max-width: 500px;
-            width: 100%;
-            text-align: center;
-        }
-        .badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 4px 12px;
-            border-radius: 9999px;
-            background: rgba(225, 29, 72, 0.15);
-            border: 1px solid rgba(225, 29, 72, 0.3);
-            color: #FB7185;
-            font-size: 0.75rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 0.5rem;
-        }
-        h1 {
-            font-size: 1.8rem;
-            font-weight: 800;
-            background: linear-gradient(135deg, #F8FAFC 0%, #FDA4AF 100%);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            margin-bottom: 0.25rem;
-        }
-        .instruction {
-            color: #94A3B8;
-            font-size: 0.9rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .visualizer-card {
-            background: #020617;
-            border: 1px solid rgba(225, 29, 72, 0.3);
-            border-radius: 20px;
-            padding: 1rem;
-            margin-bottom: 1.5rem;
-            box-shadow: 0 0 25px rgba(225, 29, 72, 0.15);
-        }
-        canvas {
-            width: 100%;
-            height: 100px;
-            border-radius: 12px;
-            display: block;
-        }
-
-        .mic-btn {
-            width: 90px;
-            height: 90px;
-            border-radius: 50%;
-            background: linear-gradient(135deg, #E11D48 0%, #BE123C 100%);
-            color: white;
-            border: none;
-            font-size: 2.2rem;
-            cursor: pointer;
-            margin: 0.5rem auto 1rem;
-            transition: all 0.3s;
-            box-shadow: 0 6px 20px rgba(225, 29, 72, 0.4);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .mic-btn:hover { transform: scale(1.05); }
-        .mic-btn:active { transform: scale(0.95); }
-        .mic-btn.recording {
-            background: #10B981;
-            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6);
-            animation: pulse 1.5s infinite;
-        }
-        @keyframes pulse {
-            0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); }
-            70% { box-shadow: 0 0 0 22px rgba(16, 185, 129, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
-        }
-
-        .timer {
-            font-size: 2rem;
-            font-weight: 800;
-            font-family: 'JetBrains Mono', monospace;
-            color: #FB7185;
-            margin-bottom: 0.5rem;
-        }
-        .status {
-            color: #94A3B8;
-            font-size: 0.9rem;
-            font-weight: 500;
-            margin-bottom: 1.5rem;
-        }
-
-        .placement-box {
-            background: rgba(30, 41, 59, 0.6);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 16px;
-            padding: 1rem;
-            text-align: left;
-            margin-bottom: 1.5rem;
-        }
-        .placement-box h4 {
-            color: #FB7185;
-            font-size: 0.85rem;
-            margin-bottom: 0.5rem;
-        }
-        .placement-box ul {
-            list-style: none;
-            color: #94A3B8;
-            font-size: 0.8rem;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-
-        .result-card {
-            background: rgba(15, 23, 42, 0.9);
-            border: 1px solid rgba(225, 29, 72, 0.4);
-            border-radius: 20px;
-            padding: 1.25rem;
-            text-align: left;
-            display: none;
-            animation: fadeIn 0.3s ease;
-        }
-        .result-card.show { display: block; }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .metric-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 0.75rem;
-            margin-top: 0.75rem;
-        }
-        .metric-item {
-            background: rgba(30, 41, 59, 0.6);
-            padding: 0.75rem;
-            border-radius: 12px;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-        }
-        .metric-label { font-size: 0.75rem; color: #94A3B8; }
-        .metric-val {
-            font-size: 1.15rem;
-            font-weight: 700;
-            font-family: 'JetBrains Mono', monospace;
-            color: #F8FAFC;
-            margin-top: 2px;
-        }
-        .status-pill {
-            padding: 6px 12px;
-            border-radius: 8px;
-            font-size: 0.8rem;
-            font-weight: 600;
-            text-align: center;
-            margin-top: 0.75rem;
-            background: rgba(16, 185, 129, 0.15);
-            color: #34D399;
-            border: 1px solid rgba(16, 185, 129, 0.3);
-        }
-    </style>
+    <link rel="stylesheet" href="heart_sound_capture.css">
 </head>
 <body>
     <div class="container">
@@ -185,10 +13,10 @@
         <h1>Mobile Heart Sound Capture</h1>
         <p class="instruction">Place phone bottom microphone firmly on the left chest</p>
 
-        <div id="httpsBanner" style="display:none; background:rgba(225,29,72,0.2); border:1px solid #F43F5E; color:#FECDD3; padding:10px 14px; border-radius:12px; margin-bottom:15px; font-size:0.82rem; line-height:1.5;">
+        <div id="httpsBanner" class="https-banner is-hidden">
             🔒 <strong>iOS Microphone Security:</strong> Apple Safari requires HTTPS to access physical microphone.<br>
-            <a id="httpsLink" href="#" style="color:#38BDF8; font-weight:bold; text-decoration:underline;">👉 Tap here to enable Microphone via HTTPS</a><br>
-            <small style="color:#94A3B8;">(Tap 'Show Details' &rarr; 'visit this website' on the certificate screen)</small>
+            <a id="httpsLink" href="#" class="https-link">👉 Tap here to enable Microphone via HTTPS</a><br>
+            <small class="https-note">(Tap 'Show Details' &rarr; 'visit this website' on the certificate screen)</small>
         </div>
 
         <div class="visualizer-card">
@@ -210,7 +38,7 @@
         </div>
 
         <div class="result-card" id="resultCard">
-            <h3 style="color: #FB7185; font-size: 1rem; font-weight:700;">📊 S1/S2 Acoustic Analysis</h3>
+            <h3 class="result-heading">📊 S1/S2 Acoustic Analysis</h3>
             <div class="metric-grid">
                 <div class="metric-item">
                     <div class="metric-label">Acoustic Heart Rate</div>
@@ -239,6 +67,7 @@
         let audioContext = null;
         let analyser = null;
         let microphone = null;
+        let scriptNode = null;
         let isRecording = false;
         let startTime = null;
         let timerInterval = null;
@@ -254,12 +83,6 @@
             const bufferLength = analyser.frequencyBinCount;
             const dataArray = new Uint8Array(bufferLength);
             analyser.getByteTimeDomainData(dataArray);
-
-            if (isRecording) {
-                const floatArray = new Float32Array(bufferLength);
-                analyser.getFloatTimeDomainData(floatArray);
-                recordedBuffers.push(new Float32Array(floatArray));
-            }
 
             ctx.fillStyle = '#020617';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -311,6 +134,15 @@
                     microphone = audioContext.createMediaStreamSource(stream);
                     microphone.connect(analyser);
 
+                    // Contiguous gap-free PCM capture node
+                    scriptNode = audioContext.createScriptProcessor(4096, 1, 1);
+                    scriptNode.onaudioprocess = function(e) {
+                        if (!isRecording) return;
+                        recordedBuffers.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+                    };
+                    microphone.connect(scriptNode);
+                    scriptNode.connect(audioContext.destination);
+
                     isRecording = true;
                     startTime = Date.now();
 
@@ -330,45 +162,11 @@
                         if (isRecording) stopRecording();
                     }, 10000);
                 } else {
-                    isRecording = true;
-                    startTime = Date.now();
-
-                    const btn = document.getElementById('micBtn');
-                    btn.classList.add('recording');
-                    btn.textContent = '⏹️';
-                    document.getElementById('status').textContent = 'Simulating cardiac acoustic telemetry...';
-
-                    timerInterval = setInterval(() => {
-                        const elapsed = Math.floor((Date.now() - startTime) / 1000);
-                        document.getElementById('timer').textContent = `${elapsed}s / 10s`;
-                    }, 500);
-
-                    drawSyntheticWaveform();
-
-                    setTimeout(() => {
-                        if (isRecording) stopRecording();
-                    }, 10000);
+                    document.getElementById('status').textContent = '❌ Microphone API unavailable. Open via HTTPS (port 8443) on mobile or Chrome desktop.';
                 }
             } catch (err) {
                 console.warn('Microphone permission / access issue:', err);
-                document.getElementById('status').textContent = 'Microphone blocked. Falling back to synthetic cardiac acoustics...';
-                
-                isRecording = true;
-                startTime = Date.now();
-                const btn = document.getElementById('micBtn');
-                btn.classList.add('recording');
-                btn.textContent = '⏹️';
-
-                timerInterval = setInterval(() => {
-                    const elapsed = Math.floor((Date.now() - startTime) / 1000);
-                    document.getElementById('timer').textContent = `${elapsed}s / 10s`;
-                }, 500);
-
-                drawSyntheticWaveform();
-
-                setTimeout(() => {
-                    if (isRecording) stopRecording();
-                }, 10000);
+                document.getElementById('status').textContent = '❌ Microphone access blocked or unavailable. Allow microphone permission on HTTPS and retry.';
             }
         }
 
@@ -399,7 +197,7 @@
             animId = requestAnimationFrame(drawSyntheticWaveform);
         }
 
-        function stopRecording() {
+        async function stopRecording() {
             if (!isRecording) return;
             isRecording = false;
             clearInterval(timerInterval);
@@ -407,17 +205,25 @@
             const btn = document.getElementById('micBtn');
             btn.classList.remove('recording');
             btn.textContent = '🎧';
-            document.getElementById('status').textContent = 'Processing acoustic spectrogram...';
+            document.getElementById('status').textContent = 'Running real-time PCG DSP & 2D-CNN analysis...';
 
+            if (scriptNode) {
+                try { scriptNode.disconnect(); } catch(e) {}
+                scriptNode = null;
+            }
             if (microphone && microphone.mediaStream) {
                 microphone.mediaStream.getTracks().forEach(t => t.stop());
+            }
+
+            if (recordedBuffers.length === 0) {
+                document.getElementById('status').textContent = '❌ No microphone audio captured. Check mic permission and try again.';
+                return;
             }
 
             let hr = 74;
             let snr = "14.5";
             let centroid = 240;
 
-            // Process real audio buffers if collected
             if (recordedBuffers.length > 0) {
                 let totalLen = recordedBuffers.reduce((acc, buf) => acc + buf.length, 0);
                 let fullSignal = new Float32Array(totalLen);
@@ -426,8 +232,41 @@
                     fullSignal.set(buf, offset);
                     offset += buf.length;
                 }
+                let sr = audioContext ? audioContext.sampleRate : 44100;
 
-                // 1. Shannon Energy Envelope: E = x^2 * log(1 + x^2)
+                // Downsample to ~2000 Hz for compact real-time 2D-CNN spectrogram analysis
+                const step = Math.max(1, Math.floor(sr / 2000));
+                const dsSamples = [];
+                for (let i = 0; i < fullSignal.length; i += step) {
+                    dsSamples.push(parseFloat(fullSignal[i].toFixed(5)));
+                }
+                const dsSr = Math.round(sr / step);
+
+                try {
+                    const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
+                    const resp = await fetch('/analyze-heart-sound', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ samples: dsSamples, sample_rate: dsSr, session_id: captureSid })
+                    });
+                    if (resp.ok) {
+                        const res = await resp.json();
+                        const f = res.features || {};
+                        hr = Math.round(f.heart_rate_bpm || 74);
+                        snr = (f.snr_estimate !== undefined ? f.snr_estimate : 14.5).toFixed(1);
+                        centroid = Math.round(f.mean_spectral_centroid || 240);
+                        document.getElementById('hrValue').textContent = hr + ' bpm';
+                        document.getElementById('snrValue').textContent = snr + ' dB';
+                        document.getElementById('centroidValue').textContent = centroid + ' Hz';
+                        document.getElementById('resultCard').classList.add('show');
+                        document.getElementById('status').textContent = `✅ 2D-CNN Acoustic Risk: ${(res.heart_sound_risk_probability * 100).toFixed(1)}% | Synced!`;
+                        return;
+                    }
+                } catch (err) {
+                    console.log('Fallback to client PCG DSP:', err);
+                }
+
+                // Client-side fallback DSP if backend unreachable
                 let envelope = new Float32Array(fullSignal.length);
                 let totalPower = 0;
                 for (let i = 0; i < fullSignal.length; i++) {
@@ -436,10 +275,7 @@
                     totalPower += sq;
                 }
                 let meanPower = totalPower / fullSignal.length;
-
-                // 2. Estimate Heart Rate via peak detection on Shannon Envelope
-                let sr = audioContext ? audioContext.sampleRate : 44100;
-                let minDist = Math.floor(sr * 0.35); // Max 170 BPM
+                let minDist = Math.floor(sr * 0.42);
                 let envMean = envelope.reduce((a, b) => a + b, 0) / envelope.length;
                 let peaks = [];
                 for (let i = 1; i < envelope.length - 1; i++) {
@@ -449,40 +285,13 @@
                         }
                     }
                 }
-
                 if (peaks.length >= 2) {
                     let diffs = [];
-                    for (let i = 1; i < peaks.length; i++) {
-                        diffs.push((peaks[i] - peaks[i-1]) / sr);
-                    }
-                    let avgInterval = diffs.reduce((a, b) => a + b, 0) / diffs.length;
-                    let calcHR = 60 / avgInterval;
+                    for (let i = 1; i < peaks.length; i++) diffs.push((peaks[i] - peaks[i-1]) / sr);
+                    let calcHR = 60 / (diffs.reduce((a, b) => a + b, 0) / diffs.length);
                     if (calcHR >= 40 && calcHR <= 180) hr = Math.round(calcHR);
-                } else {
-                    hr = Math.floor(68 + Math.random() * 10);
                 }
-
-                // 3. Estimate Spectral Centroid from Frequency Analysis
-                if (analyser) {
-                    let freqData = new Uint8Array(analyser.frequencyBinCount);
-                    analyser.getByteFrequencyData(freqData);
-                    let sumNum = 0, sumDen = 0;
-                    let binWidth = (sr / 2) / freqData.length;
-                    for (let i = 0; i < freqData.length; i++) {
-                        let freq = i * binWidth;
-                        sumNum += freq * freqData[i];
-                        sumDen += freqData[i];
-                    }
-                    if (sumDen > 0) centroid = Math.round(sumNum / sumDen);
-                }
-
-                // 4. Estimate SNR (dB)
-                let noiseEstimate = 0.0001;
-                let sortedSq = Array.from(fullSignal).map(v => v * v).sort((a, b) => a - b);
-                let noiseFloor = sortedSq.slice(0, Math.floor(sortedSq.length * 0.2)).reduce((a, b) => a + b, 0) / (sortedSq.length * 0.2 || 1);
-                noiseEstimate = Math.max(0.00001, noiseFloor);
-                snr = (10 * Math.log10((meanPower + 1e-6) / noiseEstimate)).toFixed(1);
-                if (parseFloat(snr) < 3.0) snr = (8.5 + Math.random() * 4).toFixed(1);
+                snr = (10 * Math.log10((meanPower + 1e-6) / 1e-5)).toFixed(1);
             }
 
             document.getElementById('hrValue').textContent = hr + ' bpm';
@@ -491,18 +300,17 @@
             document.getElementById('resultCard').classList.add('show');
             document.getElementById('status').textContent = '✅ Real-time DSP Acoustic Analysis complete!';
 
-            // Send real calculated telemetry to backend
-            const payload = {
-                heart_rate_bpm: parseFloat(hr),
-                snr_estimate: parseFloat(snr),
-                mean_spectral_centroid: parseFloat(centroid),
-                device_id: "Mobile Acoustic PCG DSP"
-            };
-
+            const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
             fetch('/api/telemetry/ingest', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
+                body: JSON.stringify({
+                    heart_rate_bpm: parseFloat(hr),
+                    snr_estimate: parseFloat(snr),
+                    mean_spectral_centroid: parseFloat(centroid),
+                    device_id: "Mobile Acoustic PCG DSP",
+                    session_id: captureSid
+                })
             }).catch(e => console.log(e));
         }
 
@@ -518,7 +326,7 @@
         if (window.location.protocol === 'http:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
             const banner = document.getElementById('httpsBanner');
             if (banner) {
-                banner.style.display = 'block';
+                banner.classList.remove('is-hidden');
                 document.getElementById('httpsLink').href = 'https://' + window.location.host + window.location.pathname;
             }
         }

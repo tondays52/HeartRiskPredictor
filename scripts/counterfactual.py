@@ -16,8 +16,13 @@ FEATURE_ORDER = [
 
 MODIFIABLE_FEATURES = ['systolic_bp', 'smoking', 'alcohol', 'physical_activity', 'weight_kg']
 
+import os
+
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.dirname(_SCRIPTS_DIR)
+
 def load_model():
-    return joblib.load("models/tabular/best_model.joblib")
+    return joblib.load(os.path.join(_PROJECT_ROOT, "models", "tabular", "best_model.joblib"))
 
 def _normalize_features(features: dict) -> dict:
     """Normalize aliases and compute derived metrics (BMI, pulse pressure)."""

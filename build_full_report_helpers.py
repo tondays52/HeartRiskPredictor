@@ -8,10 +8,12 @@ from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-DEMO_DIR = r"C:\Users\tonda\Desktop\demoimages"
-MD_PATH = r"c:\Users\tonda\Desktop\hrp\Presentations\Reports\CSE499A_Final_Report_CardioRisk_AI.md"
-DOCX_DESKTOP = r"C:\Users\tonda\Desktop\CSE499A_Final_Report_CardioRisk_AI.docx"
-DOCX_HRP = r"c:\Users\tonda\Desktop\hrp\Presentations\Reports\CSE499A_Final_Report_CardioRisk_AI.docx"
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+WORKSPACE_ROOT = os.path.dirname(PROJECT_ROOT)
+DEMO_DIR = os.path.join(WORKSPACE_ROOT, "Datasets", "dataset", "hrp project figures")
+MD_PATH = os.path.join(PROJECT_ROOT, "Presentations", "Reports", "CSE499A_Final_Report_CardioRisk_AI.md")
+DOCX_DESKTOP = os.path.join(os.path.expanduser("~"), "Desktop", "CSE499A_Final_Report_CardioRisk_AI.docx")
+DOCX_HRP = os.path.join(PROJECT_ROOT, "Presentations", "Reports", "CSE499A_Final_Report_CardioRisk_AI.docx")
 
 # Color constants
 PRIMARY_HEX = "0D2B45"      # Deep Navy

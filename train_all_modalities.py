@@ -27,8 +27,9 @@ import scipy.io as sio
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, roc_auc_score, recall_score, precision_score, f1_score
 
-DATASET_ROOT = r"C:\Users\tonda\Desktop\dataset"
-OUTPUT_DIR = r"C:\Users\tonda\Desktop\hrp\models"
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+DATASET_ROOT = os.path.abspath(os.path.join(PROJECT_ROOT, "..", "Datasets", "dataset"))
+OUTPUT_DIR = os.path.join(PROJECT_ROOT, "models")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 benchmarks = []
@@ -173,6 +174,6 @@ df_final.to_csv(csv_out, index=False)
 print(f"\nSaved consolidated benchmarks to: {csv_out}")
 
 # Also update models_scaled
-scaled_out = os.path.join(r"C:\Users\tonda\Desktop\hrp\models_scaled", "retrained_benchmarks_summary.csv")
+scaled_out = os.path.join(PROJECT_ROOT, "models_scaled", "retrained_benchmarks_summary.csv")
 df_final.to_csv(scaled_out, index=False)
 print(f"Saved scaled summary to: {scaled_out}")

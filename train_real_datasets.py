@@ -1,6 +1,6 @@
 """
 CardioRisk AI - Real Dataset Training Pipeline
-Trains models on genuine empirical datasets from C:\\Users\\tonda\\Desktop\\dataset:
+Trains models on genuine empirical datasets from Datasets/dataset:
 1. SCG (TaebiLab-MSCardio: 108 subjects, 3-axis accelerometer signals)
 2. PPG (PPG_DATASET: 127 subjects dual-channel optical waveforms)
 3. Retinal Fundus (STARE Dataset: 20 fundus images with ground truth vessel masks)
@@ -19,8 +19,9 @@ import tensorflow as tf
 from tensorflow import keras
 layers = keras.layers
 
-DATASET_ROOT = r"C:\Users\tonda\Desktop\dataset"
-OUTPUT_DIR = r"C:\Users\tonda\Desktop\hrp\models_scaled"
+PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+DATASET_ROOT = os.path.abspath(os.path.join(PROJECT_ROOT, "..", "Datasets", "dataset"))
+OUTPUT_DIR = os.path.join(PROJECT_ROOT, "models_scaled")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 results = []
