@@ -5,91 +5,99 @@
   "redirects": [
     {
       "source": "/portal",
-      "destination": "https://CARDIORISK_DASHBOARD_DOMAIN/",
+      "destination": "https://cardiorisk-dashboard.onrender.com/",
       "permanent": false
     },
     {
       "source": "/portal/:path*",
-      "destination": "https://CARDIORISK_DASHBOARD_DOMAIN/:path*",
+      "destination": "https://cardiorisk-dashboard.onrender.com/:path*",
       "permanent": false
     }
   ],
   "rewrites": [
     {
       "source": "/analyze-:path*",
-      "destination": "https://CARDIORISK_API_DOMAIN/analyze-:path*"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/analyze-:path*"
     },
     {
       "source": "/predict",
-      "destination": "https://CARDIORISK_API_DOMAIN/predict"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/predict"
     },
     {
       "source": "/predict/:path*",
-      "destination": "https://CARDIORISK_API_DOMAIN/predict/:path*"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/predict/:path*"
+    },
+    {
+      "source": "/predict_risk",
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/predict_risk"
+    },
+    {
+      "source": "/counterfactual",
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/counterfactual"
     },
     {
       "source": "/voice-input",
-      "destination": "https://CARDIORISK_API_DOMAIN/voice-input"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/voice-input"
     },
     {
       "source": "/api/:path*",
-      "destination": "https://CARDIORISK_API_DOMAIN/api/:path*"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/api/:path*"
     },
     {
       "source": "/login",
-      "destination": "https://CARDIORISK_API_DOMAIN/login"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/login"
     },
     {
       "source": "/register",
-      "destination": "https://CARDIORISK_API_DOMAIN/register"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/register"
     },
     {
       "source": "/health",
-      "destination": "https://CARDIORISK_API_DOMAIN/health"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/health"
     },
     {
       "source": "/docs",
-      "destination": "https://CARDIORISK_API_DOMAIN/docs"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/docs"
     },
     {
       "source": "/openapi.json",
-      "destination": "https://CARDIORISK_API_DOMAIN/openapi.json"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/openapi.json"
     },
     {
       "source": "/save-assessment",
-      "destination": "https://CARDIORISK_API_DOMAIN/save-assessment"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/save-assessment"
     },
     {
       "source": "/get-assessments",
-      "destination": "https://CARDIORISK_API_DOMAIN/get-assessments"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/get-assessments"
     },
     {
       "source": "/get-statistics",
-      "destination": "https://CARDIORISK_API_DOMAIN/get-statistics"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/get-statistics"
     },
     {
       "source": "/patients/:path*",
-      "destination": "https://CARDIORISK_API_DOMAIN/patients/:path*"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/patients/:path*"
     },
     {
       "source": "/patient/:path*",
-      "destination": "https://CARDIORISK_API_DOMAIN/patient/:path*"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/patient/:path*"
     },
     {
       "source": "/assessments/:path*",
-      "destination": "https://CARDIORISK_API_DOMAIN/assessments/:path*"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/assessments/:path*"
     },
     {
       "source": "/download-pdf-report/:path*",
-      "destination": "https://CARDIORISK_API_DOMAIN/download-pdf-report/:path*"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/download-pdf-report/:path*"
     },
     {
       "source": "/generate-pdf-report",
-      "destination": "https://CARDIORISK_API_DOMAIN/generate-pdf-report"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/generate-pdf-report"
     },
     {
       "source": "/fhir/:path*",
-      "destination": "https://CARDIORISK_API_DOMAIN/fhir/:path*"
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/fhir/:path*"
     }
   ]
 }
