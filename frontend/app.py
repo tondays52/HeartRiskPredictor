@@ -15,8 +15,9 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-# ============ BACKEND URL ============
-BACKEND_URL = "http://localhost:8000"
+# ============ BACKEND & PUBLIC MOBILE HTTPS URLs ============
+BACKEND_URL = os.environ.get("BACKEND_URL", "http://localhost:8000").strip().rstrip("/")
+PUBLIC_MOBILE_URL = os.environ.get("PUBLIC_MOBILE_URL", "").strip().rstrip("/")
 
 # Setup robust paths
 _current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -129,7 +130,10 @@ def _current_sid() -> str:
     return str(sid).strip() or "default"
 
 def _with_sid(url: str) -> str:
-    """Append ?sid=<session_id> cleanly to mobile/desktop capture URLs."""
+    """Rewrite tool URLs to PUBLIC_MOBILE_URL when deployed online and append ?sid=<session_id>."""
+    if PUBLIC_MOBILE_URL and "/tools/" in url:
+        rel = "/tools/" + url.split("/tools/", 1)[1]
+        url = f"{PUBLIC_MOBILE_URL}{rel}"
     sep = "&" if "?" in url else "?"
     return f"{url}{sep}sid={urllib.parse.quote(_current_sid())}"
 

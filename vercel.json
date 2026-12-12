@@ -1,0 +1,95 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "mkdir -p public/tools && cp -r landing_page/. public/ && cp frontend/*.html frontend/*.css public/tools/",
+  "outputDirectory": "public",
+  "redirects": [
+    {
+      "source": "/portal",
+      "destination": "https://CARDIORISK_DASHBOARD_DOMAIN/",
+      "permanent": false
+    },
+    {
+      "source": "/portal/:path*",
+      "destination": "https://CARDIORISK_DASHBOARD_DOMAIN/:path*",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/analyze-:path*",
+      "destination": "https://CARDIORISK_API_DOMAIN/analyze-:path*"
+    },
+    {
+      "source": "/predict",
+      "destination": "https://CARDIORISK_API_DOMAIN/predict"
+    },
+    {
+      "source": "/predict/:path*",
+      "destination": "https://CARDIORISK_API_DOMAIN/predict/:path*"
+    },
+    {
+      "source": "/voice-input",
+      "destination": "https://CARDIORISK_API_DOMAIN/voice-input"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "https://CARDIORISK_API_DOMAIN/api/:path*"
+    },
+    {
+      "source": "/login",
+      "destination": "https://CARDIORISK_API_DOMAIN/login"
+    },
+    {
+      "source": "/register",
+      "destination": "https://CARDIORISK_API_DOMAIN/register"
+    },
+    {
+      "source": "/health",
+      "destination": "https://CARDIORISK_API_DOMAIN/health"
+    },
+    {
+      "source": "/docs",
+      "destination": "https://CARDIORISK_API_DOMAIN/docs"
+    },
+    {
+      "source": "/openapi.json",
+      "destination": "https://CARDIORISK_API_DOMAIN/openapi.json"
+    },
+    {
+      "source": "/save-assessment",
+      "destination": "https://CARDIORISK_API_DOMAIN/save-assessment"
+    },
+    {
+      "source": "/get-assessments",
+      "destination": "https://CARDIORISK_API_DOMAIN/get-assessments"
+    },
+    {
+      "source": "/get-statistics",
+      "destination": "https://CARDIORISK_API_DOMAIN/get-statistics"
+    },
+    {
+      "source": "/patients/:path*",
+      "destination": "https://CARDIORISK_API_DOMAIN/patients/:path*"
+    },
+    {
+      "source": "/patient/:path*",
+      "destination": "https://CARDIORISK_API_DOMAIN/patient/:path*"
+    },
+    {
+      "source": "/assessments/:path*",
+      "destination": "https://CARDIORISK_API_DOMAIN/assessments/:path*"
+    },
+    {
+      "source": "/download-pdf-report/:path*",
+      "destination": "https://CARDIORISK_API_DOMAIN/download-pdf-report/:path*"
+    },
+    {
+      "source": "/generate-pdf-report",
+      "destination": "https://CARDIORISK_API_DOMAIN/generate-pdf-report"
+    },
+    {
+      "source": "/fhir/:path*",
+      "destination": "https://CARDIORISK_API_DOMAIN/fhir/:path*"
+    }
+  ]
+}

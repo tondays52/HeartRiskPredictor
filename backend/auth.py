@@ -1,8 +1,7 @@
 """
 CardioRisk AI - Authentication Module
-JWT-based authentication with bcrypt password hashing.
+JWT-based authentication with bcrypt password hashing and SQLite/PostgreSQL storage.
 """
-import sqlite3
 import hashlib
 import hmac
 import base64
@@ -18,50 +17,91 @@ try:
 except Exception:
     pass
 
+try:
+    from backend.db_compat import (
+        db_execute,
+        db_insert_returning_id,
+        get_db_connection,
+        is_postgres,
+    )
+except ImportError:
+    from db_compat import (
+        db_execute,
+        db_insert_returning_id,
+        get_db_connection,
+        is_postgres,
+    )
+
 _JWT_SECRET = os.getenv("SECRET_KEY") or "cardiorisk-dev-ephemeral-secret"
 
-_backend_dir = os.path.dirname(os.path.abspath(__file__))
-_project_root = os.path.dirname(_backend_dir)
-DB_PATH = os.path.join(_project_root, "data", "cardiorisk.db")
 
 def init_auth_db():
-    """Initialize users table."""
-    conn = sqlite3.connect(DB_PATH)
+    """Initialize users & sessions tables on SQLite or PostgreSQL."""
+    conn = get_db_connection()
     cursor = conn.cursor()
-    
-    cursor.execute('''
+    id_col = "SERIAL PRIMARY KEY" if is_postgres() else "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    cursor.execute(f'''
         CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             username TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'patient',
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
-    
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS sessions (
+            token TEXT PRIMARY KEY,
+            user_id INTEGER,
+            username TEXT,
+            role TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            expires_at TIMESTAMP
+        )
+    ''')
+
     conn.commit()
-    
-    # Create default users if none exist
+
     cursor.execute("SELECT COUNT(*) FROM users")
     count = cursor.fetchone()[0]
-    
+
     if count == 0:
-        # Default doctor account
-        cursor.execute('''
-            INSERT INTO users (username, password_hash, role)
-            VALUES (?, ?, ?)
-        ''', ('doctor', hash_password('doctor123'), 'doctor'))
-        
-        # Default patient account
-        cursor.execute('''
-            INSERT INTO users (username, password_hash, role)
-            VALUES (?, ?, ?)
-        ''', ('patient', hash_password('patient123'), 'patient'))
-        
+        db_execute(
+            cursor,
+            'INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)',
+            ('doctor', hash_password('doctor123'), 'doctor'),
+        )
+        db_execute(
+            cursor,
+            'INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)',
+            ('patient', hash_password('patient123'), 'patient'),
+        )
         conn.commit()
         print("Default accounts created: doctor/doctor123, patient/patient123")
-    
+
     conn.close()
+
+
+def register_user(username: str, password: str, role: str = "patient"):
+    """Register a new user account on SQLite or PostgreSQL."""
+    init_auth_db()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    db_execute(cursor, "SELECT 1 FROM users WHERE username = ?", (username,))
+    if cursor.fetchone():
+        conn.close()
+        raise ValueError("Username already exists")
+    pw_hash = hash_password(password)
+    user_id = db_insert_returning_id(
+        cursor,
+        "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+        (username, pw_hash, role),
+    )
+    conn.commit()
+    conn.close()
+    return user_id
 
 def hash_password(password):
     """Hash password using bcrypt."""
@@ -79,18 +119,20 @@ def verify_password(password, password_hash):
 
 def authenticate(username, password):
     """Authenticate user, upgrade legacy hashes to bcrypt, and return user info or None."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
-    
-    cursor.execute('''
-        SELECT id, username, password_hash, role FROM users WHERE username = ?
-    ''', (username,))
-    
+
+    db_execute(
+        cursor,
+        'SELECT id, username, password_hash, role FROM users WHERE username = ?',
+        (username,),
+    )
+
     row = cursor.fetchone()
     if row and verify_password(password, row[2]):
         if not row[2].startswith(("$2a$", "$2b$", "$2y$")):
             new_hash = hash_password(password)
-            cursor.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, row[0]))
+            db_execute(cursor, "UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, row[0]))
             conn.commit()
         conn.close()
         return {
@@ -153,13 +195,12 @@ def verify_jwt_token(token: str):
 
 
 def create_session_token(user_id, username, role):
-    """Create a signed JWT and persist backing session record in SQLite."""
+    """Create a signed JWT and persist backing session record."""
     session_id = f"{username}-{secrets.token_hex(6)}"
     token = create_jwt_token(user_id, username, role, session_id=session_id)
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
-
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS sessions (
             token TEXT PRIMARY KEY,
@@ -172,35 +213,44 @@ def create_session_token(user_id, username, role):
     ''')
 
     expiry = datetime.now() + timedelta(hours=24)
-
-    cursor.execute('''
-        INSERT OR REPLACE INTO sessions (token, user_id, username, role, created_at, expires_at)
+    db_execute(
+        cursor,
+        '''
+        INSERT INTO sessions (token, user_id, username, role, created_at, expires_at)
         VALUES (?, ?, ?, ?, ?, ?)
-    ''', (token, user_id, username, role, datetime.now(), expiry))
+        ON CONFLICT(token) DO UPDATE SET
+            user_id = excluded.user_id,
+            username = excluded.username,
+            role = excluded.role,
+            created_at = excluded.created_at,
+            expires_at = excluded.expires_at
+        ''',
+        (token, user_id, username, role, datetime.now(), expiry),
+    )
 
     conn.commit()
     conn.close()
-
     return token
 
 
 def verify_session(token):
-    """Verify JWT first, then fall back to SQLite sessions table."""
+    """Verify JWT first, then fall back to sessions table."""
     if not token:
         return None
     jwt_claims = verify_jwt_token(token)
     if jwt_claims:
         return jwt_claims
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
     try:
-        cursor.execute('''
-            SELECT user_id, username, role FROM sessions 
-            WHERE token = ? AND expires_at > ?
-        ''', (token, datetime.now()))
+        db_execute(
+            cursor,
+            'SELECT user_id, username, role FROM sessions WHERE token = ? AND expires_at > ?',
+            (token, datetime.now()),
+        )
         row = cursor.fetchone()
-    except sqlite3.OperationalError:
+    except Exception:
         row = None
     finally:
         conn.close()
@@ -216,15 +266,14 @@ def verify_session(token):
 
     return None
 
+
 def get_user_role(username):
     """Get user role."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
-    
-    cursor.execute("SELECT role FROM users WHERE username = ?", (username,))
+    db_execute(cursor, "SELECT role FROM users WHERE username = ?", (username,))
     row = cursor.fetchone()
     conn.close()
-    
     return row[0] if row else None
 
 if __name__ == "__main__":

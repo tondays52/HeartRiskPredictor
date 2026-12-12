@@ -239,12 +239,30 @@
         }
 
         // ==================== WEBSOCKET TELEMETRY ====================
-        function connectWebSocket() {
+        let _resolvedWsBase = null;
+        async function resolveWsBase() {
+            if (_resolvedWsBase !== null) return _resolvedWsBase;
+            try {
+                const resp = await fetch('/api/runtime-config', { cache: 'no-store' });
+                if (resp.ok) {
+                    const cfg = await resp.json();
+                    if (cfg && cfg.ws_url) {
+                        _resolvedWsBase = cfg.ws_url.replace(/\/+$/, '');
+                        return _resolvedWsBase;
+                    }
+                }
+            } catch (_) {}
             const host = window.location.host || 'localhost:8000';
             const wsProto = (window.location.protocol === 'https:') ? 'wss:' : 'ws:';
+            _resolvedWsBase = `${wsProto}//${host}`;
+            return _resolvedWsBase;
+        }
+
+        async function connectWebSocket() {
+            const wsBase = await resolveWsBase();
             const wsMode = (currentMode === 'sim') ? 'sim' : 'live';
             const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
-            const wsUrl = `${wsProto}//${host}/ws/telemetry?mode=${wsMode}&sid=${encodeURIComponent(captureSid)}`;
+            const wsUrl = `${wsBase}/ws/telemetry?mode=${wsMode}&sid=${encodeURIComponent(captureSid)}`;
             
             try {
                 ws = new WebSocket(wsUrl);

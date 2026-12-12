@@ -114,12 +114,14 @@ def load_models():
     models: dict[str, Any] = {}
 
     tabular_path = os.path.join(project_root, "models", "tabular", "best_tabular_model.pkl")
+    tabular_scaled_path = os.path.join(project_root, "models_scaled", "best_tabular_model_scaled.pkl")
     scaler_path = os.path.join(project_root, "models", "tabular", "scaler.pkl")
 
-    if os.path.exists(tabular_path):
+    tab_src = tabular_path if os.path.exists(tabular_path) else tabular_scaled_path
+    if os.path.exists(tab_src):
         try:
-            models['tabular'] = joblib.load(tabular_path)
-            print("[OK] Tabular model loaded")
+            models['tabular'] = joblib.load(tab_src)
+            print(f"[OK] Tabular model loaded ({os.path.basename(tab_src)})")
         except Exception as e:
             print(f"[INFO] Tabular model error: {e}")
             models['tabular'] = None
@@ -138,26 +140,31 @@ def load_models():
         models['scaler'] = None
         print("[INFO] Scaler not found")
 
-    # 12-Lead ECG 1D-CNN
-    ecg_path = os.path.join(project_root, "models", "ecg", "ecg_cnn_final.keras")
-    models['ecg'] = load_model_safe(ecg_path)
+    # 12-Lead ECG 1D-CNN (fallback cleanly to lightweight scaled checkpoint when full weights omitted)
+    ecg_primary = os.path.join(project_root, "models", "ecg", "ecg_cnn_final.keras")
+    ecg_scaled = os.path.join(project_root, "models_scaled", "ecg_cnn_scaled.keras")
+    models['ecg'] = load_model_safe(ecg_primary if os.path.exists(ecg_primary) else ecg_scaled)
 
     # Heart Sound 2D-CNN (prefer .keras which loads cleanly under tf_keras)
     hs_keras = os.path.join(project_root, "models", "audio", "heart_sound_cnn.keras")
+    hs_scaled = os.path.join(project_root, "models_scaled", "heart_sound_cnn_scaled.keras")
     hs_h5 = os.path.join(project_root, "models", "audio", "heart_sound_cnn.h5")
-    hs_path = hs_keras if os.path.exists(hs_keras) else hs_h5
+    hs_path = hs_keras if os.path.exists(hs_keras) else (hs_scaled if os.path.exists(hs_scaled) else hs_h5)
     models['heart_sound'] = load_model_safe(hs_path)
 
     # PPG Optical 1D-CNN Model
-    ppg_path = os.path.join(project_root, "models", "ppg_cnn_model.keras")
-    models['ppg'] = load_model_safe(ppg_path)
+    ppg_primary = os.path.join(project_root, "models", "ppg_cnn_model.keras")
+    ppg_scaled = os.path.join(project_root, "models_scaled", "ppg_cnn_scaled.keras")
+    models['ppg'] = load_model_safe(ppg_primary if os.path.exists(ppg_primary) else ppg_scaled)
 
     # SCG Accelerometer 1D-CNN Model
-    scg_path = os.path.join(project_root, "models", "scg_cnn_model.keras")
-    models['scg'] = load_model_safe(scg_path)
+    scg_primary = os.path.join(project_root, "models", "scg_cnn_model.keras")
+    scg_scaled = os.path.join(project_root, "models_scaled", "scg_cnn_scaled.keras")
+    models['scg'] = load_model_safe(scg_primary if os.path.exists(scg_primary) else scg_scaled)
 
     # Retinal Fundus U-Net Model
-    retinal_path = os.path.join(project_root, "models", "retinal_unet_model.keras")
-    models['retinal'] = load_model_safe(retinal_path)
+    ret_primary = os.path.join(project_root, "models", "retinal_unet_model.keras")
+    ret_scaled = os.path.join(project_root, "models_scaled", "retinal_unet_scaled.keras")
+    models['retinal'] = load_model_safe(ret_primary if os.path.exists(ret_primary) else ret_scaled)
 
     return models

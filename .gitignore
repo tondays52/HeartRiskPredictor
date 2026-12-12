@@ -45,6 +45,12 @@ models/audio/heart_sound_cnn.h5
 models/tabular/best_model.joblib
 *.h5
 *.keras
+# Keep compact (~3.5 MB total) scaled Keras inference checkpoints for cloud deploys
+!models_scaled/ecg_cnn_scaled.keras
+!models_scaled/heart_sound_cnn_scaled.keras
+!models_scaled/ppg_cnn_scaled.keras
+!models_scaled/scg_cnn_scaled.keras
+!models_scaled/retinal_unet_scaled.keras
 
 # ============================================
 # Operating System & IDE

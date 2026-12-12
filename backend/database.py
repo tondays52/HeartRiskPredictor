@@ -1,59 +1,71 @@
 """
 CardioRisk AI - Database Module
-SQLite-based patient record storage.
+Unified SQLite & PostgreSQL patient record + QR capture sync storage.
 """
-import sqlite3
 import json
 from datetime import datetime
 import os
 from typing import Any, Optional, Dict, List
 
-_backend_dir = os.path.dirname(os.path.abspath(__file__))
-_project_root = os.path.dirname(_backend_dir)
-DB_PATH = os.path.join(_project_root, "data", "cardiorisk.db")
+try:
+    from backend.db_compat import (
+        DB_PATH,
+        db_execute,
+        db_insert_returning_id,
+        get_db_connection,
+        is_postgres,
+    )
+except ImportError:
+    from db_compat import (
+        DB_PATH,
+        db_execute,
+        db_insert_returning_id,
+        get_db_connection,
+        is_postgres,
+    )
+
 
 def init_db():
-    """Initialize the database with required tables."""
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    
-    conn = sqlite3.connect(DB_PATH)
+    """Initialize required tables on PostgreSQL or SQLite."""
+    conn = get_db_connection()
     cursor = conn.cursor()
-    
-    # Patients table
-    cursor.execute('''
+    pg = is_postgres()
+    id_col = "SERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    real_col = "DOUBLE PRECISION" if pg else "REAL"
+
+    cursor.execute(f'''
         CREATE TABLE IF NOT EXISTS patients (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             name TEXT,
             age INTEGER,
             gender INTEGER,
-            height_cm REAL,
-            weight_kg REAL,
+            height_cm {real_col},
+            weight_kg {real_col},
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
-    
-    # Assessments table
-    cursor.execute('''
+
+    cursor.execute(f'''
         CREATE TABLE IF NOT EXISTS assessments (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {id_col},
             patient_id INTEGER,
             assessment_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            risk_score REAL,
-            fused_risk_score REAL,
+            risk_score {real_col},
+            fused_risk_score {real_col},
             risk_category TEXT,
-            confidence_lower REAL,
-            confidence_upper REAL,
+            confidence_lower {real_col},
+            confidence_upper {real_col},
             modalities_used TEXT,
             raw_data TEXT,
             FOREIGN KEY (patient_id) REFERENCES patients(id)
         )
     ''')
 
-    # Cross-process cache for live mobile QR / desktop browser sensor captures (session-isolated)
-    cursor.execute("PRAGMA table_info(latest_captures)")
-    lc_cols = [c[1] for c in cursor.fetchall()]
-    if lc_cols and "session_id" not in lc_cols:
-        cursor.execute("DROP TABLE IF EXISTS latest_captures")
+    if not pg:
+        cursor.execute("PRAGMA table_info(latest_captures)")
+        lc_cols = [c[1] for c in cursor.fetchall()]
+        if lc_cols and "session_id" not in lc_cols:
+            cursor.execute("DROP TABLE IF EXISTS latest_captures")
 
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS latest_captures (
@@ -65,45 +77,43 @@ def init_db():
             PRIMARY KEY (session_id, modality)
         )
     ''')
-    try:
-        cursor.execute('PRAGMA journal_mode=WAL')
-    except Exception:
-        pass
-    
+    if not pg:
+        try:
+            cursor.execute('PRAGMA journal_mode=WAL')
+        except Exception:
+            pass
+
     conn.commit()
     conn.close()
     print("[SUCCESS] Database initialized.")
 
+
 def save_assessment(patient_data: dict, result: dict):
-    """
-    Save an assessment to the database.
-    Creates a new patient or uses existing one.
-    """
-    conn = sqlite3.connect(DB_PATH)
+    """Save a patient + assessment record to PostgreSQL or SQLite."""
+    conn = get_db_connection()
     cursor = conn.cursor()
-    
-    # Extract patient data
+
     age = patient_data.get('age', 0)
     gender = patient_data.get('gender', 0)
     height_cm = patient_data.get('height_cm', 0)
     weight_kg = patient_data.get('weight_kg', 0)
-    
-    # If age is 0, try to get it from features
+
     if age == 0 or age is None:
         features = result.get('features_used', {})
         age = features.get('age', features.get('age_years', 0))
         gender = features.get('gender', 0)
         height_cm = features.get('height', features.get('height_cm', 0))
         weight_kg = features.get('weight', features.get('weight_kg', 0))
-    
-    # Insert patient
-    cursor.execute('''
+
+    patient_id = db_insert_returning_id(
+        cursor,
+        '''
         INSERT INTO patients (age, gender, height_cm, weight_kg)
         VALUES (?, ?, ?, ?)
-    ''', (age, gender, height_cm, weight_kg))
-    patient_id = cursor.lastrowid
-    
-    # Extract result data
+        ''',
+        (age, gender, height_cm, weight_kg),
+    )
+
     risk_score = result.get('risk_score', 0)
     fused_risk_score = result.get('fused_risk_score', 0)
     risk_category = result.get('risk_category', 'Unknown')
@@ -113,36 +123,42 @@ def save_assessment(patient_data: dict, result: dict):
     modalities_used = result.get('modalities_used', [])
     modalities_json = json.dumps(modalities_used)
     result_json = json.dumps(result)
-    
-    # Insert assessment
-    cursor.execute('''
+
+    db_execute(
+        cursor,
+        '''
         INSERT INTO assessments (
             patient_id, risk_score, fused_risk_score, risk_category,
             confidence_lower, confidence_upper, modalities_used, raw_data
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (
-        patient_id,
-        risk_score,
-        fused_risk_score,
-        risk_category,
-        confidence_lower,
-        confidence_upper,
-        modalities_json,
-        result_json
-    ))
-    
+        ''',
+        (
+            patient_id,
+            risk_score,
+            fused_risk_score,
+            risk_category,
+            confidence_lower,
+            confidence_upper,
+            modalities_json,
+            result_json,
+        ),
+    )
+
     conn.commit()
     conn.close()
     print(f"[SUCCESS] Saved patient {patient_id}: age={age}, gender={gender}")
     return patient_id
 
+
 def get_all_assessments(limit=100):
     """Retrieve all assessments with patient data from database."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
-    
-    cursor.execute('''
-        SELECT 
+
+    db_execute(
+        cursor,
+        '''
+        SELECT
             p.id as patient_id,
             p.age,
             p.gender,
@@ -157,18 +173,20 @@ def get_all_assessments(limit=100):
         JOIN patients p ON a.patient_id = p.id
         ORDER BY a.assessment_date DESC
         LIMIT ?
-    ''', (limit,))
-    
+        ''',
+        (limit,),
+    )
+
     rows = cursor.fetchall()
     conn.close()
-    
+
     assessments = []
     for row in rows:
         assessments.append({
             'patient_id': row[0],
             'age': row[1],
             'gender': row[2],
-            'date': row[3],
+            'date': str(row[3]) if row[3] is not None else '',
             'risk_score': row[4],
             'fused_risk_score': row[5],
             'risk_category': row[6],
@@ -176,15 +194,18 @@ def get_all_assessments(limit=100):
             'confidence_upper': row[8],
             'modalities_used': json.loads(row[9]) if row[9] else []
         })
-    
+
     return assessments
+
 
 def get_assessment_by_id(assessment_id: int):
     """Retrieve complete assessment payload including raw data and patient vitals."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute('''
-        SELECT 
+    db_execute(
+        cursor,
+        '''
+        SELECT
             a.id, a.patient_id, a.assessment_date, a.risk_score,
             a.fused_risk_score, a.risk_category, a.confidence_lower,
             a.confidence_upper, a.modalities_used, a.raw_data,
@@ -192,7 +213,9 @@ def get_assessment_by_id(assessment_id: int):
         FROM assessments a
         JOIN patients p ON a.patient_id = p.id
         WHERE a.id = ?
-    ''', (assessment_id,))
+        ''',
+        (assessment_id,),
+    )
     row = cursor.fetchone()
     conn.close()
     if not row:
@@ -201,7 +224,7 @@ def get_assessment_by_id(assessment_id: int):
     return {
         'id': row[0],
         'patient_id': row[1],
-        'date': row[2],
+        'date': str(row[2]) if row[2] is not None else '',
         'risk_score': row[3],
         'fused_risk_score': row[4],
         'risk_category': row[5],
@@ -219,28 +242,33 @@ def get_assessment_by_id(assessment_id: int):
         }
     }
 
+
 def get_patient_trajectory(patient_id: int) -> Optional[Dict[str, Any]]:
     """Retrieve chronological longitudinal trajectory for a specific patient."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute('''
-        SELECT 
+    db_execute(
+        cursor,
+        '''
+        SELECT
             a.id, a.assessment_date, a.risk_score, a.fused_risk_score,
             a.risk_category, a.confidence_lower, a.confidence_upper,
             a.modalities_used, a.raw_data
         FROM assessments a
         WHERE a.patient_id = ?
         ORDER BY a.assessment_date ASC
-    ''', (patient_id,))
+        ''',
+        (patient_id,),
+    )
     rows = cursor.fetchall()
-    
-    cursor.execute('SELECT id, name, age, gender, height_cm, weight_kg FROM patients WHERE id = ?', (patient_id,))
+
+    db_execute(cursor, 'SELECT id, name, age, gender, height_cm, weight_kg FROM patients WHERE id = ?', (patient_id,))
     pat_row = cursor.fetchone()
     conn.close()
-    
+
     if not pat_row:
         return None
-        
+
     patient_info = {
         'id': pat_row[0],
         'name': pat_row[1] or f"Patient #{pat_row[0]}",
@@ -249,14 +277,14 @@ def get_patient_trajectory(patient_id: int) -> Optional[Dict[str, Any]]:
         'height_cm': pat_row[4],
         'weight_kg': pat_row[5]
     }
-    
+
     visits = []
     for r in rows:
         raw_res = json.loads(r[8]) if r[8] else {}
         features = raw_res.get('features_used', {})
         visits.append({
             'assessment_id': r[0],
-            'date': r[1],
+            'date': str(r[1]) if r[1] is not None else '',
             'tabular_risk': r[2],
             'fused_risk': r[3],
             'risk_category': r[4],
@@ -268,19 +296,20 @@ def get_patient_trajectory(patient_id: int) -> Optional[Dict[str, Any]]:
             'cholesterol': features.get('cholesterol', 1),
             'glucose': features.get('gluc', 1)
         })
-        
+
     return {
         'patient': patient_info,
         'total_visits': len(visits),
         'visits': visits
     }
 
+
 def get_distinct_patients():
     """Retrieve distinct patients with their summary assessment stats."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute('''
-        SELECT 
+        SELECT
             p.id, p.name, p.age, p.gender, p.height_cm, p.weight_kg,
             COUNT(a.id) as visit_count,
             MAX(a.assessment_date) as last_visit,
@@ -289,12 +318,12 @@ def get_distinct_patients():
             (SELECT risk_category FROM assessments WHERE patient_id = p.id ORDER BY assessment_date DESC LIMIT 1) as latest_category
         FROM patients p
         LEFT JOIN assessments a ON p.id = a.patient_id
-        GROUP BY p.id
+        GROUP BY p.id, p.name, p.age, p.gender, p.height_cm, p.weight_kg
         ORDER BY p.id DESC
     ''')
     rows = cursor.fetchall()
     conn.close()
-    
+
     patients = []
     for r in rows:
         patients.append({
@@ -305,32 +334,33 @@ def get_distinct_patients():
             'height_cm': r[4],
             'weight_kg': r[5],
             'visit_count': r[6],
-            'last_visit': r[7],
+            'last_visit': str(r[7]) if r[7] is not None else None,
             'avg_risk': round(r[8], 1) if r[8] is not None else 0.0,
             'latest_risk': round(r[9], 1) if r[9] is not None else 0.0,
             'latest_category': r[10] or 'N/A'
         })
     return patients
 
+
 def get_statistics():
     """Retrieve summary statistics for assessments."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
-    
+
     cursor.execute('SELECT COUNT(*) FROM assessments')
     total = cursor.fetchone()[0] or 0
-    
+
     cursor.execute("SELECT COUNT(*) FROM assessments WHERE risk_category LIKE '%High%'")
     high_risk = cursor.fetchone()[0] or 0
-    
+
     cursor.execute("SELECT COUNT(*) FROM assessments WHERE risk_category LIKE '%Mod%'")
     moderate_risk = cursor.fetchone()[0] or 0
-    
+
     cursor.execute("SELECT COUNT(*) FROM assessments WHERE risk_category LIKE '%Low%'")
     low_risk = cursor.fetchone()[0] or 0
-    
+
     conn.close()
-    
+
     return {
         'total': total,
         'high_risk': high_risk,
@@ -338,13 +368,15 @@ def get_statistics():
         'low_risk': low_risk
     }
 
+
 def clear_database():
     """Clear all data from the database (for testing)."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute('DELETE FROM assessments')
     cursor.execute('DELETE FROM patients')
-    cursor.execute('DELETE FROM sqlite_sequence WHERE name IN ("assessments", "patients")')
+    if not is_postgres():
+        cursor.execute('DELETE FROM sqlite_sequence WHERE name IN ("assessments", "patients")')
     conn.commit()
     conn.close()
     print("[SUCCESS] Database cleared!")
@@ -356,21 +388,24 @@ def save_latest_capture(
     source: str = "sensor",
     session_id: str = "default",
 ) -> str:
-    """Persist latest sensor/voice capture across HTTP (:8000) and HTTPS (:8443) workers, scoped by session_id."""
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    """Persist latest sensor/voice capture across workers/services, scoped by session_id."""
     updated_at = datetime.now().isoformat(timespec="seconds")
     sid = str(session_id or "default").strip() or "default"
-    conn = sqlite3.connect(DB_PATH, timeout=5.0)
+    conn = get_db_connection(timeout=5.0)
     try:
         cursor = conn.cursor()
-        cursor.execute('''
+        db_execute(
+            cursor,
+            '''
             INSERT INTO latest_captures (session_id, modality, payload_json, source, updated_at)
             VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(session_id, modality) DO UPDATE SET
                 payload_json = excluded.payload_json,
                 source = excluded.source,
                 updated_at = excluded.updated_at
-        ''', (sid, str(modality).lower().strip(), json.dumps(payload), source, updated_at))
+            ''',
+            (sid, str(modality).lower().strip(), json.dumps(payload), source, updated_at),
+        )
         conn.commit()
     finally:
         conn.close()
@@ -381,25 +416,27 @@ def get_latest_captures(
     modality: Optional[str] = None,
     session_id: str = "default",
 ) -> Dict[str, Any]:
-    """Retrieve latest synced mobile/desktop capture(s) for a specific session_id from SQLite."""
-    if not os.path.exists(DB_PATH):
+    """Retrieve latest synced mobile/desktop capture(s) for a specific session_id."""
+    if not is_postgres() and not os.path.exists(DB_PATH):
         return {}
     sid = str(session_id or "default").strip() or "default"
-    conn = sqlite3.connect(DB_PATH, timeout=5.0)
+    conn = get_db_connection(timeout=5.0)
     try:
         cursor = conn.cursor()
         if modality:
-            cursor.execute(
+            db_execute(
+                cursor,
                 "SELECT modality, payload_json, source, updated_at FROM latest_captures WHERE session_id = ? AND modality = ?",
-                (sid, str(modality).lower().strip())
+                (sid, str(modality).lower().strip()),
             )
         else:
-            cursor.execute(
+            db_execute(
+                cursor,
                 "SELECT modality, payload_json, source, updated_at FROM latest_captures WHERE session_id = ?",
-                (sid,)
+                (sid,),
             )
         rows = cursor.fetchall()
-    except sqlite3.OperationalError:
+    except Exception:
         return {}
     finally:
         conn.close()
@@ -419,29 +456,31 @@ def clear_latest_captures(
     session_id: str = "default",
 ) -> None:
     """Clear stored latest captures (all or a specific modality) for a session_id."""
-    if not os.path.exists(DB_PATH):
+    if not is_postgres() and not os.path.exists(DB_PATH):
         return
     sid = str(session_id or "default").strip() or "default"
-    conn = sqlite3.connect(DB_PATH, timeout=5.0)
+    conn = get_db_connection(timeout=5.0)
     try:
         cursor = conn.cursor()
         if modality:
-            cursor.execute(
+            db_execute(
+                cursor,
                 "DELETE FROM latest_captures WHERE session_id = ? AND modality = ?",
                 (sid, str(modality).lower().strip()),
             )
         else:
-            cursor.execute("DELETE FROM latest_captures WHERE session_id = ?", (sid,))
+            db_execute(cursor, "DELETE FROM latest_captures WHERE session_id = ?", (sid,))
         conn.commit()
-    except sqlite3.OperationalError:
+    except Exception:
         pass
     finally:
         conn.close()
 
+
 def recalibrate_risk_categories() -> int:
     """Recalculate clinical risk tier labels across all persisted assessments."""
     init_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute('''
         UPDATE assessments
@@ -462,31 +501,34 @@ def add_followup_assessment(patient_id: int, result: Dict[str, Any]) -> int:
     init_db()
     ci = result.get('confidence_interval')
     ci_dict = ci if isinstance(ci, dict) else {}
-    conn = sqlite3.connect(DB_PATH)
+    conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT 1 FROM patients WHERE id = ?", (int(patient_id),))
+    db_execute(cursor, "SELECT 1 FROM patients WHERE id = ?", (int(patient_id),))
     if not cursor.fetchone():
         conn.close()
         raise ValueError(f"Patient {patient_id} not found")
-    cursor.execute('''
+    assessment_id = db_insert_returning_id(
+        cursor,
+        '''
         INSERT INTO assessments (
             patient_id, risk_score, fused_risk_score, risk_category,
             confidence_lower, confidence_upper, modalities_used, raw_data
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (
-        int(patient_id),
-        float(result.get('risk_score', 50.0)),
-        float(result.get('fused_risk_score', 50.0)),
-        str(result.get('risk_category', 'Moderate Risk')),
-        float(ci_dict.get('lower', 40.0)),
-        float(ci_dict.get('upper', 60.0)),
-        json.dumps(result.get('modalities_used', ['tabular'])),
-        json.dumps(result),
-    ))
-    assessment_id = cursor.lastrowid
+        ''',
+        (
+            int(patient_id),
+            float(result.get('risk_score', 50.0)),
+            float(result.get('fused_risk_score', 50.0)),
+            str(result.get('risk_category', 'Moderate Risk')),
+            float(ci_dict.get('lower', 40.0)),
+            float(ci_dict.get('upper', 60.0)),
+            json.dumps(result.get('modalities_used', ['tabular'])),
+            json.dumps(result),
+        ),
+    )
     conn.commit()
     conn.close()
-    return int(assessment_id or 0)
+    return assessment_id
 
 
 if __name__ == "__main__":

@@ -44,10 +44,12 @@ app = FastAPI(
 
 _default_origins = "http://localhost:8501,http://127.0.0.1:8501,http://localhost:8000,http://127.0.0.1:8000"
 _allowed_origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", _default_origins).split(",") if o.strip()]
+_origin_regex = os.environ.get("ALLOWED_ORIGIN_REGEX", r"https://.*\.(vercel\.app|up\.railway\.app)")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
+    allow_origin_regex=_origin_regex,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -134,13 +136,13 @@ except ImportError:
 
 try:
     from backend.auth import (
-        init_auth_db, authenticate, create_session_token, verify_session, hash_password
+        init_auth_db, authenticate, create_session_token, verify_session, hash_password, register_user
     )
     init_auth_db()
 except ImportError:
     try:
         from auth import (
-            init_auth_db, authenticate, create_session_token, verify_session, hash_password
+            init_auth_db, authenticate, create_session_token, verify_session, hash_password, register_user
         )
         init_auth_db()
     except Exception as e:
@@ -154,6 +156,7 @@ except ImportError:
         def create_session_token(user_id, username, role): return secrets.token_hex(16)
         def verify_session(token): return None
         def hash_password(password): return password
+        def register_user(username, password, role="patient"): raise RuntimeError("Auth DB unavailable")
 
 
 def require_auth_user(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
@@ -886,6 +889,14 @@ def api_info():
         "ensemble_type": "dynamic_confidence_weighted + late_fusion_meta_learner"
     }
 
+@app.get("/api/runtime-config")
+def runtime_config():
+    """Expose runtime transport hints (e.g., direct WSS endpoint for split Vercel/Railway hosting)."""
+    return {
+        "ws_url": os.environ.get("PUBLIC_WS_URL", "").strip().rstrip("/"),
+        "public_mobile_url": os.environ.get("PUBLIC_MOBILE_URL", "").strip().rstrip("/"),
+    }
+
 @app.get("/health")
 def health_check():
     return {
@@ -932,14 +943,8 @@ def register(data: dict):
     if not username or not password:
         raise HTTPException(status_code=400, detail="Username and password required")
 
-    password_hash = hash_password(password)
-    db_path = os.path.join(project_root, "data", "cardiorisk.db")
-    conn = sqlite3.connect(db_path)
-    cursor = conn.cursor()
     try:
-        cursor.execute("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)", (username, password_hash, role))
-        conn.commit()
-        user_id = cursor.lastrowid
+        user_id = register_user(username, password, role=role)
         token = create_session_token(user_id, username, role)
         claims = verify_session(token) or {}
         return {
@@ -949,10 +954,10 @@ def register(data: dict):
             "token": token,
             "session_id": claims.get("session_id", f"{username}-session"),
         }
-    except sqlite3.IntegrityError:
+    except ValueError:
         raise HTTPException(status_code=400, detail="Username already exists")
-    finally:
-        conn.close()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/predict")
 def predict(data: ClinicalData):
