@@ -16,8 +16,24 @@
   ],
   "rewrites": [
     {
-      "source": "/analyze-:path*",
-      "destination": "https://cardiorisk-api-g5j2.onrender.com/analyze-:path*"
+      "source": "/analyze-ppg",
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/analyze-ppg"
+    },
+    {
+      "source": "/analyze-retinal",
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/analyze-retinal"
+    },
+    {
+      "source": "/analyze-heart-sound",
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/analyze-heart-sound"
+    },
+    {
+      "source": "/analyze-ecg",
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/analyze-ecg"
+    },
+    {
+      "source": "/analyze-scg",
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/analyze-scg"
     },
     {
       "source": "/predict",
@@ -30,6 +46,14 @@
     {
       "source": "/predict_risk",
       "destination": "https://cardiorisk-api-g5j2.onrender.com/predict_risk"
+    },
+    {
+      "source": "/predict-from-laptop",
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/predict-from-laptop"
+    },
+    {
+      "source": "/chat",
+      "destination": "https://cardiorisk-api-g5j2.onrender.com/chat"
     },
     {
       "source": "/counterfactual",

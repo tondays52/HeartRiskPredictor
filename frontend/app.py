@@ -880,7 +880,7 @@ if not st.session_state.logged_in:
                 response = requests.post(
                     f"{BACKEND_URL}/login",
                     json={"username": username.strip(), "password": password.strip()},
-                    timeout=5
+                    timeout=45
                 )
                 if response.status_code == 200:
                     data = response.json()
@@ -897,7 +897,7 @@ if not st.session_state.logged_in:
                 else:
                     st.error(f"Backend returned status {response.status_code}")
             except Exception as e:
-                st.error("⚠️ Backend not reachable on http://localhost:8000. Please start the FastAPI backend.")
+                st.error(f"⚠️ Backend not reachable on {BACKEND_URL}. If hosted on Render Free, wait ~30s for wake-up and try again.")
 
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -949,7 +949,7 @@ with st.sidebar:
 
     # Backend Connection Heartbeat
     try:
-        health_res = requests.get(f"{BACKEND_URL}/health", timeout=2)
+        health_res = requests.get(f"{BACKEND_URL}/health", timeout=15)
         if health_res.status_code == 200:
             hdata = health_res.json()
             st.markdown("""
@@ -1028,7 +1028,7 @@ if page == "🏠 Command Center":
     # Top Executive KPI Row
     backend_connected = False
     try:
-        stats_response = requests.get(f"{BACKEND_URL}/get-statistics", timeout=3)
+        stats_response = requests.get(f"{BACKEND_URL}/get-statistics", timeout=20)
         if stats_response.status_code == 200:
             stats = stats_response.json()
             backend_connected = True
@@ -2378,7 +2378,7 @@ elif page == "👨‍⚕️ Patient Registry & Analytics":
     with tb_c2:
         if st.button("⚡ Recalibrate Risk Categories", use_container_width=True):
             try:
-                r_res = requests.post(f"{BACKEND_URL}/assessments/recalibrate", headers=_auth_headers(), timeout=5)
+                r_res = requests.post(f"{BACKEND_URL}/assessments/recalibrate", headers=_auth_headers(), timeout=20)
                 if r_res.status_code == 200:
                     st.success("✅ Database risk categories recalibrated via Backend API!")
                     st.rerun()
@@ -2390,7 +2390,7 @@ elif page == "👨‍⚕️ Patient Registry & Analytics":
         pass
 
     try:
-        assess_res = requests.get(f"{BACKEND_URL}/get-assessments", headers=_auth_headers(), timeout=5)
+        assess_res = requests.get(f"{BACKEND_URL}/get-assessments", headers=_auth_headers(), timeout=20)
         assessments = assess_res.json().get('assessments', []) if assess_res.status_code == 200 else []
     except Exception:
         assessments = []
