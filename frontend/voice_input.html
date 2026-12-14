@@ -10,13 +10,18 @@
     <div class="container">
         <h1>🎤 Voice Input</h1>
         <p class="instruction">Speak naturally. Example: "I am 45 years old, my blood pressure is 145 over 92, I am a smoker"</p>
-        
+
         <button class="mic-button" id="micBtn" onclick="toggleListening()">🎤</button>
-        
+
         <div class="status" id="status">Click the microphone to start</div>
-        
+
         <div class="transcript" id="transcript">Transcript will appear here...</div>
-        
+
+        <div class="manual-box">
+            <input type="text" id="manualTranscript" class="manual-input" placeholder="Or type/paste clinical speech note (e.g. age 55, BP 140/90)..." aria-label="Manual voice transcript">
+            <button type="button" class="manual-btn" onclick="submitManualTranscript()">Parse</button>
+        </div>
+
         <div class="parsed-data is-hidden" id="parsedData">
             <h3>📋 Parsed Information</h3>
             <div id="parsedItems"></div>
@@ -29,39 +34,51 @@
     <script>
         let recognition = null;
         let isListening = false;
-        
+        let mediaRecorder = null;
+        let mediaChunks = [];
+        let mediaStream = null;
+        let isRecordingAudio = false;
+
         function toggleListening() {
-            if (isListening) {
+            if (isListening || isRecordingAudio) {
                 stopListening();
             } else {
                 startListening();
             }
         }
-        
+
+        function setMicUi(active, label) {
+            const btn = document.getElementById('micBtn');
+            if (active) {
+                btn.classList.add('listening');
+                btn.textContent = '🔴';
+            } else {
+                btn.classList.remove('listening');
+                btn.textContent = '🎤';
+            }
+            if (label) document.getElementById('status').textContent = label;
+        }
+
         function startListening() {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-            
             if (!SpeechRecognition) {
-                document.getElementById('status').textContent = 'Speech recognition not supported. Use Chrome.';
+                startMediaRecorderFallback();
                 return;
             }
-            
+
             recognition = new SpeechRecognition();
             recognition.lang = 'en-US';
             recognition.continuous = false;
             recognition.interimResults = true;
-            
+
             recognition.onstart = function() {
                 isListening = true;
-                document.getElementById('micBtn').classList.add('listening');
-                document.getElementById('micBtn').textContent = '🔴';
-                document.getElementById('status').textContent = 'Listening... Speak now';
+                setMicUi(true, 'Listening... Speak now');
             };
-            
+
             recognition.onresult = function(event) {
                 let finalTranscript = '';
                 let interimTranscript = '';
-                
                 for (let i = 0; i < event.results.length; i++) {
                     if (event.results[i].isFinal) {
                         finalTranscript += event.results[i][0].transcript;
@@ -69,150 +86,217 @@
                         interimTranscript += event.results[i][0].transcript;
                     }
                 }
-                
                 const transcript = finalTranscript || interimTranscript;
                 document.getElementById('transcript').textContent = transcript;
-                
                 if (finalTranscript) {
                     parseTranscript(finalTranscript);
                 }
             };
-            
+
             recognition.onerror = function(event) {
-                document.getElementById('status').textContent = 'Error: ' + event.error;
                 isListening = false;
-                document.getElementById('micBtn').classList.remove('listening');
-                document.getElementById('micBtn').textContent = '🎤';
+                if (event.error === 'network' || event.error === 'service-not-allowed') {
+                    startMediaRecorderFallback();
+                    return;
+                }
+                setMicUi(false, 'Speech error: ' + event.error + ' (you can also type below)');
             };
-            
+
             recognition.onend = function() {
                 isListening = false;
-                document.getElementById('micBtn').classList.remove('listening');
-                document.getElementById('micBtn').textContent = '🎤';
-                document.getElementById('status').textContent = 'Click microphone to speak again';
+                if (!isRecordingAudio) {
+                    setMicUi(false, document.getElementById('status').textContent || 'Click microphone to speak again');
+                }
             };
-            
+
             recognition.start();
         }
-        
-        function stopListening() {
-            if (recognition) {
-                recognition.stop();
+
+        async function startMediaRecorderFallback() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+                setMicUi(false, 'Microphone recording unavailable in this browser — enter text below.');
+                return;
+            }
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaChunks = [];
+                const mimePref = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+                mediaRecorder = mimePref ? new MediaRecorder(mediaStream, { mimeType: mimePref }) : new MediaRecorder(mediaStream);
+                mediaRecorder.ondataavailable = (ev) => {
+                    if (ev.data && ev.data.size > 0) mediaChunks.push(ev.data);
+                };
+                mediaRecorder.onstop = () => {
+                    isRecordingAudio = false;
+                    setMicUi(false, 'Uploading audio for server transcription...');
+                    const mimeUsed = mediaRecorder.mimeType || 'audio/webm';
+                    const blob = new Blob(mediaChunks, { type: mimeUsed });
+                    if (mediaStream) {
+                        mediaStream.getTracks().forEach(t => t.stop());
+                        mediaStream = null;
+                    }
+                    const reader = new FileReader();
+                    reader.onloadend = () => uploadServerAudio(reader.result, mimeUsed);
+                    reader.readAsDataURL(blob);
+                };
+                mediaRecorder.start();
+                isRecordingAudio = true;
+                setMicUi(true, 'Recording audio (server fallback)... Tap 🔴 to finish');
+            } catch (err) {
+                isRecordingAudio = false;
+                setMicUi(false, 'Microphone permission denied — use typed input below.');
             }
         }
-        
-        function parseTranscript(transcript) {
+
+        function stopListening() {
+            if (recognition && isListening) {
+                recognition.stop();
+            }
+            if (mediaRecorder && isRecordingAudio) {
+                mediaRecorder.stop();
+            }
+        }
+
+        function submitManualTranscript() {
+            const val = (document.getElementById('manualTranscript').value || '').trim();
+            if (!val) return;
+            document.getElementById('transcript').textContent = val;
+            parseTranscript(val);
+        }
+
+        function uploadServerAudio(dataUrl, mimeUsed) {
+            const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
+            fetch('/voice-input', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    audio_base64: dataUrl,
+                    audio_mime: mimeUsed,
+                    session_id: captureSid
+                })
+            })
+            .then(r => r.json())
+            .then(result => handleBackendResult(result, true))
+            .catch(() => {
+                document.getElementById('status').textContent = '⚠️ Audio upload failed. Try typing below.';
+            });
+        }
+
+        function extractLocalFields(transcript) {
             const lower = transcript.toLowerCase();
             const parsed = {};
-            
-            // === AGE ===
+
             const ageMatch = lower.match(/(?:age\s*(?:is\s*)?|i am|i'm)\s*(\d{1,3})/);
             if (ageMatch) parsed.age = parseInt(ageMatch[1]);
-            
-            // === BLOOD PRESSURE ===
+
             const bpMatch = lower.match(/(?:blood pressure|bp)?\s*(?:is\s*)?(\d{2,3})\s*(?:over|by|slash|\/)\s*(\d{2,3})/);
             if (bpMatch) {
                 parsed.systolic_bp = parseInt(bpMatch[1]);
                 parsed.diastolic_bp = parseInt(bpMatch[2]);
             }
-            
-            // === GENDER ===
-            if (/\b(?:male|man|boy)\b/.test(lower)) {
-                parsed.gender = 2;
-            } else if (/\b(?:female|woman|girl)\b/.test(lower)) {
+
+            if (/\b(?:female|woman|girl|she|her)\b/.test(lower)) {
                 parsed.gender = 1;
+            } else if (/\b(?:male|man|boy|he|his)\b/.test(lower)) {
+                parsed.gender = 2;
             }
-            
-            // === HEIGHT ===
-            const heightCm = lower.match(/(?:height\s*(?:is\s*)?|i am|i'm)\s*(\d{2,3})\s*(?:cm|centimeters?)?/);
+
+            const heightCm = lower.match(/(?:height(?:\s+is)?|tall)\s*(\d{3})\s*(?:cm|centimeters?)?/);
             if (heightCm) {
                 const val = parseInt(heightCm[1]);
                 if (val > 100 && val < 250) parsed.height_cm = val;
             }
-            
-            // === WEIGHT ===
-            const weightKg = lower.match(/(?:weight\s*(?:is\s*)?|weigh\s*)\s*(\d{2,3})\s*(?:kg|kilograms?)?/);
+
+            const weightKg = lower.match(/(?:weight(?:\s+is)?|weigh)\s*(\d{2,3})\s*(?:kg|kilograms?)?/);
             if (weightKg) {
                 const val = parseInt(weightKg[1]);
                 if (val > 30 && val < 250) parsed.weight_kg = val;
             }
-            
-            // === SMOKING ===
-            if (/\b(?:smoker|smoking|i smoke|smokes)\b/.test(lower)) {
-                parsed.smoking = 1;
-            } else if (/\b(?:non[- ]?smoker|non[- ]?smoking|do not smoke|don't smoke|no smoking|never smoked)\b/.test(lower)) {
+
+            if (/\b(?:non[- ]?smoker|non[- ]?smoking|do not smoke|don't smoke|no smoking|never smoked)\b/.test(lower)) {
                 parsed.smoking = 0;
+            } else if (/\b(?:smoker|smoking|i smoke|smokes)\b/.test(lower)) {
+                parsed.smoking = 1;
             }
-            
-            // === ALCOHOL ===
-            if (/\b(?:drinker|drinking|i drink|alcohol|drinks)\b/.test(lower) && !/\bno\s/.test(lower)) {
-                parsed.alcohol = 1;
-            } else if (/\b(?:non[- ]?drinker|no alcohol|do not drink|don't drink|never drink)\b/.test(lower)) {
+
+            if (/\b(?:non[- ]?drinker|no alcohol|do not drink|don't drink|never drink)\b/.test(lower)) {
                 parsed.alcohol = 0;
+            } else if (/\b(?:drinker|drinking|i drink|alcohol|drinks)\b/.test(lower)) {
+                parsed.alcohol = 1;
             }
-            
-            // === PHYSICAL ACTIVITY ===
-            if (/\b(?:exercise|active|workout|work out|gym|fit|i exercise|i work out)\b/.test(lower)) {
-                parsed.physical_activity = 1;
-            } else if (/\b(?:inactive|no exercise|sedentary|no physical|lazy|no activity|do not exercise|don't exercise)\b/.test(lower)) {
+
+            if (/\b(?:inactive|no exercise|sedentary|no physical|lazy|no activity|do not exercise|don't exercise)\b/.test(lower)) {
                 parsed.physical_activity = 0;
+            } else if (/\b(?:exercise|active|workout|work out|gym|fit|i exercise|i work out)\b/.test(lower)) {
+                parsed.physical_activity = 1;
             }
-            
-            // === CHOLESTEROL ===
+
             const cholMatch = lower.match(/cholesterol\s*(?:is\s*)?(\d{2,3})/);
             if (cholMatch) {
                 const chol = parseInt(cholMatch[1]);
-                if (chol < 200) parsed.cholesterol = 1;
-                else if (chol < 240) parsed.cholesterol = 2;
-                else parsed.cholesterol = 3;
+                parsed.cholesterol = chol < 200 ? 1 : (chol < 240 ? 2 : 3);
             } else if (lower.includes('high cholesterol')) {
                 parsed.cholesterol = 3;
             } else if (lower.includes('normal cholesterol')) {
                 parsed.cholesterol = 1;
             }
-            
-            // === GLUCOSE ===
+
             const glucMatch = lower.match(/glucose\s*(?:is\s*)?(\d{2,3})/);
             if (glucMatch) {
                 const gluc = parseInt(glucMatch[1]);
-                if (gluc < 100) parsed.glucose = 1;
-                else if (gluc < 126) parsed.glucose = 2;
-                else parsed.glucose = 3;
+                parsed.glucose = gluc < 100 ? 1 : (gluc < 126 ? 2 : 3);
             } else if (lower.includes('diabetic') || lower.includes('diabetes')) {
                 parsed.glucose = 3;
             }
-            
+
+            return parsed;
+        }
+
+        function parseTranscript(transcript) {
+            const parsed = extractLocalFields(transcript);
             displayParsedData(parsed);
-            
+
             const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
             fetch('/voice-input', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ transcript: text, session_id: captureSid, ...parsed })
+                body: JSON.stringify({ transcript: transcript, session_id: captureSid, ...parsed })
             })
             .then(r => r.json())
-            .then(result => {
-                if (result.risk_assessment && result.risk_assessment.fused_risk_score !== undefined) {
-                    const ra = result.risk_assessment;
-                    const itemsDiv = document.getElementById('parsedItems');
-                    const riskEl = document.createElement('div');
-                    riskEl.className = 'parsed-item';
-                    riskEl.innerHTML = `<span class="parsed-label">Estimated 10-Yr CVD Risk</span><span class="parsed-value">${ra.fused_risk_score}% (${ra.risk_category})</span>`;
-                    itemsDiv.appendChild(riskEl);
-                    document.getElementById('status').textContent = `✅ Parsed & Risk Computed: ${ra.fused_risk_score}% (${ra.risk_category})`;
-                } else {
-                    document.getElementById('status').textContent = '✅ Parsed and sent to backend!';
-                }
-            })
-            .catch(err => {
+            .then(result => handleBackendResult(result, false))
+            .catch(() => {
                 document.getElementById('status').textContent = '⚠️ Parsed locally. Backend not reachable.';
             });
         }
-        
+
+        function handleBackendResult(result, fromAudio) {
+            if (!result) return;
+            if (result.status === 'needs_api_key' || result.status === 'error') {
+                document.getElementById('status').textContent = '⚠️ ' + (result.message || 'Audio transcription unavailable.');
+                return;
+            }
+            if (fromAudio && result.transcript) {
+                document.getElementById('transcript').textContent = result.transcript;
+            }
+            if (result.parsed_data && Object.keys(result.parsed_data).length > 0) {
+                displayParsedData(result.parsed_data);
+            }
+            if (result.risk_assessment && result.risk_assessment.fused_risk_score !== undefined) {
+                const ra = result.risk_assessment;
+                const itemsDiv = document.getElementById('parsedItems');
+                const riskEl = document.createElement('div');
+                riskEl.className = 'parsed-item';
+                riskEl.innerHTML = `<span class="parsed-label">Estimated 10-Yr CVD Risk</span><span class="parsed-value">${ra.fused_risk_score}% (${ra.risk_category})</span>`;
+                itemsDiv.appendChild(riskEl);
+                document.getElementById('status').textContent = `✅ Parsed & Risk Computed: ${ra.fused_risk_score}% (${ra.risk_category})`;
+            } else {
+                document.getElementById('status').textContent = '✅ Parsed and sent to backend!';
+            }
+        }
+
         function displayParsedData(parsed) {
             const itemsDiv = document.getElementById('parsedItems');
             itemsDiv.innerHTML = '';
-            
+
             const labels = {
                 'age': 'Age',
                 'gender': 'Gender',
@@ -226,15 +310,15 @@
                 'cholesterol': 'Cholesterol',
                 'glucose': 'Glucose'
             };
-            
+
             if (Object.keys(parsed).length === 0) {
                 itemsDiv.innerHTML = '<p class="parsed-empty">No health data detected. Try again with clearer speech.</p>';
             }
-            
+
             for (const [key, value] of Object.entries(parsed)) {
                 const item = document.createElement('div');
                 item.className = 'parsed-item';
-                
+
                 let displayValue = value;
                 if (key === 'gender') displayValue = value === 1 ? 'Female' : 'Male';
                 if (key === 'smoking') displayValue = value === 1 ? 'Yes' : 'No';
@@ -242,18 +326,18 @@
                 if (key === 'physical_activity') displayValue = value === 1 ? 'Yes' : 'No';
                 if (key === 'cholesterol') displayValue = value === 1 ? 'Normal' : (value === 2 ? 'Above Normal' : 'Well Above');
                 if (key === 'glucose') displayValue = value === 1 ? 'Normal' : (value === 2 ? 'Above Normal' : 'Well Above');
-                
+
                 item.innerHTML = `
                     <span class="parsed-label">${labels[key] || key}</span>
                     <span class="parsed-value">${displayValue}</span>
                 `;
                 itemsDiv.appendChild(item);
             }
-            
+
             document.getElementById('parsedData').classList.remove('is-hidden');
             window.parsedData = parsed;
         }
-        
+
         function copyToClipboard() {
             if (window.parsedData && Object.keys(window.parsedData).length > 0) {
                 const text = JSON.stringify(window.parsedData, null, 2);

@@ -870,10 +870,18 @@ if not st.session_state.logged_in:
             </p>
         """, unsafe_allow_html=True)
 
-        username = st.text_input("Username / Clinician ID", value="doctor")
-        password = st.text_input("Access Key / Password", type="password", value="doctor123")
+        _demo_ui = (
+            os.environ.get("ALLOW_DEMO_ACCOUNTS", "0").strip().lower() in ("1", "true", "yes")
+            or (
+                os.environ.get("DISABLE_DEMO_ACCOUNTS", "0").strip().lower() not in ("1", "true", "yes")
+                and os.environ.get("ENV", "").strip().lower() != "production"
+            )
+        )
+        username = st.text_input("Username / Clinician ID", value="doctor" if _demo_ui else "")
+        password = st.text_input("Access Key / Password", type="password", value="doctor123" if _demo_ui else "")
 
-        st.caption("💡 Default demo credentials: `doctor / doctor123` or `patient / patient123`")
+        if _demo_ui:
+            st.caption("💡 Default demo credentials: `doctor / doctor123` or `patient / patient123`")
 
         if st.button("🚀 Access Decision Portal", use_container_width=True):
             try:

@@ -127,3 +127,29 @@ h1 {
     color: #94A3B8;
     margin: 1rem 0;
 }
+
+.manual-box {
+    display: flex;
+    gap: 0.6rem;
+    margin: 0.9rem 0 0.5rem 0;
+}
+
+.manual-input {
+    flex: 1;
+    background: #1E293B;
+    color: #E2E8F0;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 0.7rem 0.9rem;
+    font-size: 0.95rem;
+}
+
+.manual-btn {
+    background: linear-gradient(135deg, #0EA5E9, #0284C7);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 0.7rem 1.1rem;
+    font-weight: 600;
+    cursor: pointer;
+}

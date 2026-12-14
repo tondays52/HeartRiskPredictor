@@ -35,6 +35,15 @@ except ImportError:
 _JWT_SECRET = os.getenv("SECRET_KEY") or "cardiorisk-dev-ephemeral-secret"
 
 
+def is_demo_accounts_enabled() -> bool:
+    """Disable seeded demo credentials when ENV=production or DISABLE_DEMO_ACCOUNTS=1."""
+    if os.environ.get("ALLOW_DEMO_ACCOUNTS", "0").strip().lower() in ("1", "true", "yes"):
+        return True
+    if os.environ.get("DISABLE_DEMO_ACCOUNTS", "0").strip().lower() in ("1", "true", "yes"):
+        return False
+    return os.environ.get("ENV", "").strip().lower() != "production"
+
+
 def init_auth_db():
     """Initialize users & sessions tables on SQLite or PostgreSQL."""
     conn = get_db_connection()
@@ -67,7 +76,7 @@ def init_auth_db():
     cursor.execute("SELECT COUNT(*) FROM users")
     count = cursor.fetchone()[0]
 
-    if count == 0:
+    if count == 0 and is_demo_accounts_enabled():
         db_execute(
             cursor,
             'INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)',
@@ -80,6 +89,8 @@ def init_auth_db():
         )
         conn.commit()
         print("Default accounts created: doctor/doctor123, patient/patient123")
+    elif count == 0:
+        print("[INFO] Production mode: default demo accounts disabled; register users via /register.")
 
     conn.close()
 

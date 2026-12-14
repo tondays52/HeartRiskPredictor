@@ -19,7 +19,7 @@ except Exception:
     pass
 import numpy as np
 import pandas as pd
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 
 import asyncio
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Depends, Header, Query
@@ -1639,11 +1639,84 @@ def analyze_scg_endpoint(payload: dict, sid: Optional[str] = Query(default=None)
     )
     return {"status": "success", "scg_risk_probability": round(scg_risk, 4), "features": feats}
 
+def _transcribe_voice_audio_gemini(audio_b64: str, mime_type: str = "audio/webm") -> Tuple[Optional[str], Dict[str, Any], str]:
+    """Transcribe browser-recorded audio and extract clinical vitals using Gemini multimodal API."""
+    gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    if not gemini_key:
+        return None, {}, "no_api_key"
+    clean_b64 = audio_b64.split(",", 1)[1].strip() if "," in audio_b64 else audio_b64.strip()
+    clean_mime = (mime_type or "audio/webm").split(";", 1)[0].strip() or "audio/webm"
+    prompt = (
+        "Transcribe the spoken patient health audio verbatim and extract any mentioned clinical values into strict JSON:\n"
+        '{"transcript": "<verbatim text>", "extracted": {"age": int|null, "gender": 1(female)|2(male)|null, '
+        '"height_cm": float|null, "weight_kg": float|null, "systolic_bp": int|null, "diastolic_bp": int|null, '
+        '"smoking": 0|1|null, "alcohol": 0|1|null, "physical_activity": 0|1|null, '
+        '"cholesterol": 1|2|3|null, "glucose": 1|2|3|null}}'
+    )
+    import json as _json
+    for model_name in ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"):
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={gemini_key}"
+            resp = requests.post(
+                url,
+                json={
+                    "contents": [{
+                        "role": "user",
+                        "parts": [
+                            {"text": prompt},
+                            {"inline_data": {"mime_type": clean_mime, "data": clean_b64}},
+                        ],
+                    }],
+                    "generationConfig": {"temperature": 0.0, "responseMimeType": "application/json"},
+                },
+                timeout=30,
+            )
+            if resp.status_code == 200:
+                cand = resp.json().get("candidates", [{}])[0]
+                raw_txt = cand.get("content", {}).get("parts", [{}])[0].get("text", "").strip()
+                parsed_json = _json.loads(raw_txt) if raw_txt else {}
+                tr = str(parsed_json.get("transcript") or "").strip()
+                ext = parsed_json.get("extracted") if isinstance(parsed_json.get("extracted"), dict) else {}
+                clean_ext = {k: v for k, v in ext.items() if v is not None}
+                return tr, clean_ext, model_name
+        except Exception as e:
+            print(f"[INFO] Gemini audio transcription ({model_name}) note: {e}")
+    return None, {}, "transcription_failed"
+
+
 @app.post("/voice-input")
 def process_voice_input(data: dict, sid: Optional[str] = Query(default=None)):
-    """Parse clinical transcript via NLP regexes, merge structured fields, and compute risk if baseline vitals exist."""
+    """Parse clinical transcript via NLP regexes or transcribe uploaded MediaRecorder audio, then compute risk."""
     import re
     transcript = str(data.get("transcript") or data.get("text") or "").strip()
+    audio_b64 = data.get("audio_base64")
+    audio_mime = str(data.get("audio_mime") or "audio/webm")
+    engine_used = "web_speech_or_text"
+    parsed: Dict[str, Any] = {}
+
+    if not transcript and isinstance(audio_b64, str) and len(audio_b64.strip()) > 32:
+        tr_text, ext_fields, engine_status = _transcribe_voice_audio_gemini(audio_b64, audio_mime)
+        if engine_status == "no_api_key":
+            return {
+                "status": "needs_api_key",
+                "transcript": "",
+                "parsed_data": {},
+                "transcription_engine": "none",
+                "message": "Server-side audio transcription requires GEMINI_API_KEY in backend environment (or use Chrome/Edge Web Speech API or manual text).",
+            }
+        if tr_text:
+            transcript = tr_text
+            parsed.update(ext_fields)
+            engine_used = engine_status
+        else:
+            return {
+                "status": "error",
+                "transcript": "",
+                "parsed_data": {},
+                "transcription_engine": engine_status,
+                "message": "Could not transcribe uploaded audio. Try speaking more clearly or entering text manually.",
+            }
+
     lower = transcript.lower()
     parsed: Dict[str, Any] = {}
 
@@ -1750,6 +1823,7 @@ def process_voice_input(data: dict, sid: Optional[str] = Query(default=None)):
         "transcript": transcript,
         "parsed_data": parsed,
         "risk_assessment": risk_assessment,
+        "transcription_engine": engine_used,
     }
 
 @app.post("/save-assessment")
