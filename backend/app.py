@@ -1969,10 +1969,10 @@ class TelemetryManager:
 telemetry_manager = TelemetryManager()
 
 class TelemetryIngestPayload(BaseModel):
-    heart_rate_bpm: float
-    sdnn_ms: Optional[float] = None
-    rmssd_ms: Optional[float] = None
-    scg_vibration_g: Optional[float] = None
+    heart_rate_bpm: float = Field(..., ge=20.0, le=260.0)
+    sdnn_ms: Optional[float] = Field(default=None, ge=0.0, le=500.0)
+    rmssd_ms: Optional[float] = Field(default=None, ge=0.0, le=500.0)
+    scg_vibration_g: Optional[float] = Field(default=None, ge=0.0, le=16.0)
     raw_ppg: Optional[float] = None
     device_id: Optional[str] = "Hardware Sensor"
     session_id: Optional[str] = "default"
@@ -1981,16 +1981,44 @@ class TelemetryIngestPayload(BaseModel):
 async def ingest_hardware_telemetry(payload: TelemetryIngestPayload, sid: Optional[str] = Query(default=None)):
     """
     Ingest real-time biometric telemetry from physical hardware (USB Serial, Arduino, ESP32, BLE, IoT Gateway).
-    Computes dynamic risk score and broadcasts packet to matching session WebSocket dashboards.
+    Scores only reported physiological modalities without inventing defaults and broadcasts to session dashboards.
     """
-    hr = payload.heart_rate_bpm
-    sdnn = payload.sdnn_ms if payload.sdnn_ms is not None else 45.0
-    rmssd = payload.rmssd_ms if payload.rmssd_ms is not None else 35.0
-    scg = payload.scg_vibration_g if payload.scg_vibration_g is not None else 0.15
+    hr = round(float(payload.heart_rate_bpm), 1)
+    sdnn = round(float(payload.sdnn_ms), 1) if payload.sdnn_ms is not None else None
+    rmssd = round(float(payload.rmssd_ms), 1) if payload.rmssd_ms is not None else None
+    scg = round(float(payload.scg_vibration_g), 3) if payload.scg_vibration_g is not None else None
     cap_sid = _resolve_sid({"session_id": payload.session_id}, sid)
 
-    # Compute dynamic real-time CVD risk score (late-fusion approximation)
-    live_risk = round(max(5.0, min(95.0, 24.5 + (hr - 70) * 0.4 + (50 - sdnn) * 0.3)), 1)
+    # Compute modality-level risk strictly from measured signals
+    hr_step = assess_ecg_risk(ECGData(heart_rate_bpm=hr))
+    hr_cont = float(np.clip(0.20 + max(0.0, 58.0 - hr) * 0.015 + max(0.0, hr - 75.0) * 0.012, 0.08, 0.92))
+    p_hr = float(np.clip(max(hr_step, hr_cont) if hr > 100.0 or hr < 55.0 else (0.5 * hr_step + 0.5 * hr_cont), 0.05, 0.95))
+    modality_probs: Dict[str, float] = {"heart_rate": p_hr}
+
+    if sdnn is not None or rmssd is not None:
+        if sdnn is not None:
+            hrv_step = assess_hrv_risk(HRVData(heart_rate_bpm=hr, sdnn_ms=sdnn, rmssd_ms=rmssd))
+            hrv_cont = float(np.clip(0.18 + max(0.0, 55.0 - sdnn) * 0.014, 0.08, 0.92))
+            p_hrv = float(np.clip(0.5 * hrv_step + 0.5 * hrv_cont, 0.05, 0.95))
+        else:
+            p_hrv = float(np.clip(0.18 + max(0.0, 42.0 - rmssd) * 0.016, 0.08, 0.90))
+        modality_probs["hrv"] = p_hrv
+
+    if scg is not None:
+        scg_step = assess_scg_risk(
+            SCGData(
+                heart_rate_bpm=hr,
+                mean_interval_sec=round(60.0 / max(hr, 20.0), 4),
+                mean_peak_amplitude=round(scg * 10.0, 3),
+                signal_energy=scg,
+            )
+        )
+        scg_excess = max(0.0, scg - 0.30) * 1.5 + max(0.0, 0.05 - scg) * 2.5
+        p_scg = float(np.clip(max(scg_step, 0.25 + scg_excess) if scg > 0.30 or scg < 0.05 else scg_step, 0.05, 0.95))
+        modality_probs["scg"] = p_scg
+
+    fused_prob, modality_weights = dynamic_ensemble_predict(modality_probs)
+    live_risk = round(float(np.clip(fused_prob * 100.0, 5.0, 95.0)), 1)
 
     packet = {
         "source": "HARDWARE_DEVICE",
@@ -2001,6 +2029,8 @@ async def ingest_hardware_telemetry(payload: TelemetryIngestPayload, sid: Option
         "sdnn_ms": sdnn,
         "rmssd_ms": rmssd,
         "scg_vibration_g": scg,
+        "modalities_scored": list(modality_probs.keys()),
+        "modality_weights": {k: round(v, 3) for k, v in modality_weights.items()},
         "live_fused_risk_score": live_risk,
         "risk_status": "NORMAL" if live_risk < 30.0 else ("ELEVATED" if live_risk < 60.0 else "HIGH_RISK"),
         "status": "HARDWARE_STREAMING_ACTIVE"
@@ -2008,7 +2038,13 @@ async def ingest_hardware_telemetry(payload: TelemetryIngestPayload, sid: Option
 
     await telemetry_manager.publish(packet, sid=cap_sid, ttl=3.0)
     save_latest_capture("telemetry", packet, source=payload.device_id or "Hardware Sensor", session_id=cap_sid)
-    return {"status": "ok", "session_id": cap_sid, "live_fused_risk": live_risk, "risk_status": packet["risk_status"]}
+    return {
+        "status": "ok",
+        "session_id": cap_sid,
+        "live_fused_risk": live_risk,
+        "risk_status": packet["risk_status"],
+        "modalities_scored": packet["modalities_scored"],
+    }
 
 
 @app.get("/api/captures/latest")

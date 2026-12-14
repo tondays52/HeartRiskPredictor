@@ -279,6 +279,31 @@ def _apply_capture_to_session(mod_name: str, cap: dict):
         st.session_state["_sync_msg_retinal"] = f"Pulled Mobile Retinal ({ts})"
         return True
 
+    if mod_name == "telemetry":
+        hr_val = data.get("heart_rate_bpm")
+        if hr_val is None:
+            return False
+        hr_f = float(np.clip(float(hr_val), 30.0, 220.0))
+        st.session_state["in_ecg_hr"] = int(round(hr_f))
+        st.session_state["in_ecg_rr"] = int(np.clip(round(60000.0 / hr_f), 300, 1500))
+        st.session_state["chk_ppg_v3"] = True
+        st.session_state["in_ppg_hr"] = hr_f
+        if data.get("sdnn_ms") is not None:
+            st.session_state["in_ppg_sdnn"] = float(np.clip(float(data["sdnn_ms"]), 5.0, 200.0))
+        if data.get("rmssd_ms") is not None:
+            st.session_state["in_ppg_rmssd"] = float(np.clip(float(data["rmssd_ms"]), 5.0, 150.0))
+        if data.get("scg_vibration_g") is not None:
+            st.session_state["chk_scg_v3"] = True
+            st.session_state["in_scg_hr"] = hr_f
+            st.session_state["in_scg_amp"] = float(np.clip(float(data["scg_vibration_g"]) * 10.0, 0.1, 10.0))
+        if data.get("live_fused_risk_score") is not None:
+            st.session_state["_synced_telemetry_risk"] = float(data["live_fused_risk_score"])
+        dev = str(data.get("device_id") or cap.get("source") or "Hardware Sensor")
+        msg = f"Pulled {dev} ({ts}: {hr_f:.1f} BPM)"
+        st.session_state["_sync_msg_telemetry"] = msg
+        st.session_state["_sync_msg_ppg"] = msg
+        return True
+
     return False
 
 
@@ -307,10 +332,18 @@ def pull_latest_capture_cb(modality: str = "all"):
                 st.session_state["_sync_notice"] = ("info", "No mobile/browser captures recorded yet. Scan a QR code on your phone first.")
         else:
             cap = body.get("capture")
-            if cap and _apply_capture_to_session(modality, cap):
-                seen[modality] = cap.get("updated_at")
+            applied_mod = modality
+            if not cap and modality == "ecg":
+                fb_resp = requests.get(f"{BACKEND_URL}/api/captures/latest?sid={sid}&modality=telemetry", timeout=4)
+                if fb_resp.status_code == 200:
+                    fb_cap = fb_resp.json().get("capture")
+                    if fb_cap:
+                        cap = fb_cap
+                        applied_mod = "telemetry"
+            if cap and _apply_capture_to_session(applied_mod, cap):
+                seen[applied_mod] = cap.get("updated_at")
                 st.session_state["_auto_sync_seen"] = seen
-                st.session_state["_sync_notice"] = ("success", st.session_state.get(f"_sync_msg_{modality}", f"Synced {modality}"))
+                st.session_state["_sync_notice"] = ("success", st.session_state.get(f"_sync_msg_{applied_mod}", f"Synced {applied_mod}"))
             else:
                 st.session_state["_sync_notice"] = ("info", f"No saved capture found for '{modality}'. Complete a mobile QR or desktop scan first.")
     except Exception as e:

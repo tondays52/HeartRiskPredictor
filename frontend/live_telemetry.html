@@ -189,8 +189,12 @@
         // Hardware Serial & BLE handles
         let serialPort = null;
         let serialReader = null;
+        let readableStreamClosed = null;
         let bleDevice = null;
         let bleCharacteristic = null;
+        let bleRrBuffer = [];
+        let lastIngestSentMs = 0;
+        const INGEST_INTERVAL_MS = 500;
 
         // Simulation parameters
         let simBaseHr = 72.0;
@@ -291,39 +295,7 @@
             }
         }
 
-        // Process incoming telemetry packet
-        function processIncomingData(data) {
-            if (data.source === 'WAITING_FOR_SENSOR' || data.heart_rate_bpm === null || data.heart_rate_bpm === undefined) {
-                document.getElementById('valHR').textContent = '--';
-                document.getElementById('valSDNN').textContent = '--';
-                document.getElementById('valSCG').textContent = '--';
-                document.getElementById('valRisk').textContent = '--';
-                document.getElementById('gaugeVal').textContent = '--';
-                document.getElementById('gaugeVal').style.color = '#94A3B8';
-                document.getElementById('gaugeLabel').textContent = 'WAITING FOR LIVE SENSOR / CAPTURE';
-                document.getElementById('gaugeLabel').style.color = '#94A3B8';
-                document.getElementById('valRiskCat').textContent = 'Connect USB/BLE or run PPG/PCG/SCG capture';
-                return;
-            }
-            totalPackets++;
-            document.getElementById('packetCount').textContent = totalPackets;
-
-            const hr = parseFloat(data.heart_rate_bpm || 72.0);
-            const sdnn = parseFloat(data.sdnn_ms || 42.0);
-            const scg = parseFloat(data.scg_vibration_g || 0.15);
-            
-            // Calculate dynamic risk
-            let risk = data.live_fused_risk_score;
-            if (risk === undefined) {
-                risk = Math.max(5.0, Math.min(95.0, 24.5 + (hr - 70) * 0.4 + (50 - sdnn) * 0.3));
-            }
-
-            document.getElementById('valHR').textContent = hr.toFixed(1);
-            document.getElementById('valSDNN').textContent = sdnn.toFixed(1);
-            document.getElementById('valSCG').textContent = scg.toFixed(2);
-            document.getElementById('valRisk').textContent = risk.toFixed(1) + '%';
-            document.getElementById('gaugeVal').textContent = risk.toFixed(1) + '%';
-            
+        function updateRiskStratum(risk) {
             let rColor = '#10B981';
             let rCat = 'LOW / OPTIMAL RISK';
             let stratum = 'Normal Risk Stratum';
@@ -340,12 +312,93 @@
             document.getElementById('gaugeLabel').textContent = rCat;
             document.getElementById('gaugeLabel').style.color = rColor;
             document.getElementById('valRiskCat').textContent = stratum;
+        }
+
+        async function sendTelemetryToBackend(packet, deviceId) {
+            const now = Date.now();
+            if (now - lastIngestSentMs < INGEST_INTERVAL_MS) return;
+            if (packet.heart_rate_bpm === null || packet.heart_rate_bpm === undefined) return;
+            lastIngestSentMs = now;
+
+            const captureSid = new URLSearchParams(window.location.search).get('sid') || 'default';
+            const apiBase = (window.location.protocol === 'file:') ? 'http://localhost:8000' : '';
+            const payload = {
+                heart_rate_bpm: packet.heart_rate_bpm,
+                sdnn_ms: (packet.sdnn_ms !== undefined && packet.sdnn_ms !== null) ? packet.sdnn_ms : null,
+                rmssd_ms: (packet.rmssd_ms !== undefined && packet.rmssd_ms !== null) ? packet.rmssd_ms : null,
+                scg_vibration_g: (packet.scg_vibration_g !== undefined && packet.scg_vibration_g !== null) ? packet.scg_vibration_g : null,
+                device_id: deviceId || 'Hardware Sensor',
+                session_id: captureSid,
+            };
+            try {
+                const resp = await fetch(`${apiBase}/api/telemetry/ingest?sid=${encodeURIComponent(captureSid)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+                if (resp.ok) {
+                    const res = await resp.json();
+                    if (typeof res.live_fused_risk === 'number' && !isNaN(res.live_fused_risk)) {
+                        const pct = res.live_fused_risk;
+                        document.getElementById('valRisk').textContent = pct.toFixed(1) + '%';
+                        document.getElementById('gaugeVal').textContent = pct.toFixed(1) + '%';
+                        updateRiskStratum(pct);
+                    }
+                }
+            } catch (err) {
+                console.warn('Telemetry ingest skipped:', err);
+            }
+        }
+
+        // Process incoming telemetry packet
+        function processIncomingData(data) {
+            if (data.source === 'WAITING_FOR_SENSOR' || data.heart_rate_bpm === null || data.heart_rate_bpm === undefined) {
+                document.getElementById('valHR').textContent = '--';
+                document.getElementById('valSDNN').textContent = '--';
+                document.getElementById('valSCG').textContent = '--';
+                document.getElementById('valRisk').textContent = '--';
+                document.getElementById('gaugeVal').textContent = '--';
+                document.getElementById('gaugeVal').style.color = '#94A3B8';
+                document.getElementById('gaugeLabel').textContent = 'WAITING FOR LIVE SENSOR / CAPTURE';
+                document.getElementById('gaugeLabel').style.color = '#94A3B8';
+                document.getElementById('valRiskCat').textContent = 'Connect USB/BLE or run PPG/PCG/SCG capture';
+                return;
+            }
+            const hr = Number(data.heart_rate_bpm);
+            if (!isFinite(hr)) return;
+
+            totalPackets++;
+            document.getElementById('packetCount').textContent = totalPackets;
+
+            const hasSdnn = data.sdnn_ms !== null && data.sdnn_ms !== undefined && isFinite(Number(data.sdnn_ms));
+            const sdnn = hasSdnn ? Number(data.sdnn_ms) : null;
+            const hasScg = data.scg_vibration_g !== null && data.scg_vibration_g !== undefined && isFinite(Number(data.scg_vibration_g));
+            const scg = hasScg ? Number(data.scg_vibration_g) : null;
+
+            // Calculate local preview risk only from measured inputs until backend score arrives
+            let risk = data.live_fused_risk_score;
+            if (risk === undefined || risk === null || !isFinite(Number(risk))) {
+                const sdnnTerm = hasSdnn ? (50 - sdnn) * 0.3 : 0.0;
+                const hrDev = hr < 55 ? (55 - hr) * 0.6 : Math.max(0, hr - 75) * 0.45;
+                risk = Math.max(5.0, Math.min(95.0, 22.0 + hrDev + sdnnTerm));
+            } else {
+                risk = Number(risk);
+            }
+
+            document.getElementById('valHR').textContent = hr.toFixed(1);
+            document.getElementById('valSDNN').textContent = hasSdnn ? sdnn.toFixed(1) : '--';
+            document.getElementById('valSCG').textContent = hasScg ? scg.toFixed(2) : '--';
+            document.getElementById('valRisk').textContent = risk.toFixed(1) + '%';
+            document.getElementById('gaugeVal').textContent = risk.toFixed(1) + '%';
+            updateRiskStratum(risk);
 
             // Push to waveform buffers
             ppgHistory.push(hr);
-            scgHistory.push(scg);
             if (ppgHistory.length > maxPoints) ppgHistory.shift();
-            if (scgHistory.length > maxPoints) scgHistory.shift();
+            if (hasScg) {
+                scgHistory.push(scg);
+                if (scgHistory.length > maxPoints) scgHistory.shift();
+            }
 
             drawOscilloscope();
         }
@@ -367,6 +420,7 @@
                 document.getElementById('usbStatusText').innerHTML = '🟢 <span class="status-connected">Connected to Serial Port</span>';
                 setSourceBadge("USB Hardware Live Stream", true);
                 logToConsole(`[USB SERIAL] Connected at ${baudRate} baud.`);
+                readableStreamClosed = null;
 
                 readSerialLoop();
             } catch (err) {
@@ -378,7 +432,7 @@
 
         async function readSerialLoop() {
             const textDecoder = new TextDecoderStream();
-            const readableStreamClosed = serialPort.readable.pipeTo(textDecoder.writable);
+            readableStreamClosed = serialPort.readable.pipeTo(textDecoder.writable);
             serialReader = textDecoder.readable.getReader();
 
             let buffer = "";
@@ -388,29 +442,42 @@
                     if (done) break;
                     if (value) {
                         buffer += value;
-                        const lines = buffer.split("\n");
-                        buffer = lines.pop(); // keep remainder
+                        const lines = buffer.split(/\r?\n/);
+                        buffer = lines.pop() || ""; // keep incomplete trailing fragment
 
                         for (const line of lines) {
                             const trimmed = line.trim();
                             if (trimmed.length > 0) {
                                 logToConsole(`[RAW USB] ${trimmed}`);
-                                parseHardwareLine(trimmed);
+                                const parsed = parseHardwareLine(trimmed);
+                                if (parsed) {
+                                    processIncomingData(parsed);
+                                    sendTelemetryToBackend(parsed, 'USB Serial Sensor');
+                                } else {
+                                    logToConsole(`[PARSE ERR] Unrecognized packet: ${trimmed}`);
+                                }
                             }
                         }
                     }
                 }
             } catch (err) {
                 logToConsole(`[USB READ ERROR] ${err.message}`);
+            } finally {
+                serialReader = null;
             }
         }
 
         async function disconnectUsbSerial() {
             if (serialReader) {
-                await serialReader.cancel();
+                try { await serialReader.cancel(); } catch (e) {}
+                serialReader = null;
+            }
+            if (readableStreamClosed) {
+                try { await readableStreamClosed.catch(() => {}); } catch (e) {}
+                readableStreamClosed = null;
             }
             if (serialPort) {
-                await serialPort.close();
+                try { await serialPort.close(); } catch (e) {}
                 serialPort = null;
             }
             document.getElementById('btnConnectUsb').classList.remove('is-hidden');
@@ -421,6 +488,72 @@
         }
 
         // ==================== WEB BLUETOOTH API (BLE) ====================
+        function parseBleHeartRateMeasurement(value) {
+            if (!value || value.byteLength < 2) {
+                throw new Error('BLE Heart Rate packet too short');
+            }
+            const flags = value.getUint8(0);
+            const rate16Bits = (flags & 0x01) !== 0;
+            const sensorContactSupported = (flags & 0x04) !== 0;
+            const sensorContactDetected = sensorContactSupported ? ((flags & 0x02) !== 0) : null;
+            const energyExpendedPresent = (flags & 0x08) !== 0;
+            const rrIntervalPresent = (flags & 0x10) !== 0;
+
+            let offset = 1;
+            let heartRate = 0;
+            if (rate16Bits) {
+                if (offset + 1 >= value.byteLength) {
+                    throw new Error('Truncated 16-bit BLE Heart Rate field');
+                }
+                heartRate = value.getUint16(offset, /*littleEndian=*/true);
+                offset += 2;
+            } else {
+                heartRate = value.getUint8(offset);
+                offset += 1;
+            }
+
+            if (energyExpendedPresent) {
+                offset += 2; // Skip uint16 Energy Expended (kJ) per Bluetooth SIG 0x2A37
+            }
+
+            const rrIntervalsMs = [];
+            if (rrIntervalPresent) {
+                while (offset + 1 < value.byteLength) {
+                    const rrRaw = value.getUint16(offset, /*littleEndian=*/true);
+                    offset += 2;
+                    // Bluetooth SIG specifies RR-interval resolution in 1/1024 second units
+                    const rrMs = (rrRaw / 1024.0) * 1000.0;
+                    if (rrMs >= 250.0 && rrMs <= 2500.0) {
+                        rrIntervalsMs.push(rrMs);
+                    }
+                }
+            }
+
+            return {
+                heartRate,
+                rrIntervalsMs,
+                energyExpendedPresent,
+                sensorContactDetected,
+            };
+        }
+
+        function computeHrvFromRr(rrWindow) {
+            if (!Array.isArray(rrWindow) || rrWindow.length < 2) {
+                return { sdnn_ms: null, rmssd_ms: null };
+            }
+            const mean = rrWindow.reduce((sum, v) => sum + v, 0) / rrWindow.length;
+            const variance = rrWindow.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / (rrWindow.length - 1);
+            let sqDiffSum = 0.0;
+            for (let i = 1; i < rrWindow.length; i++) {
+                const diff = rrWindow[i] - rrWindow[i - 1];
+                sqDiffSum += diff * diff;
+            }
+            return {
+                sdnn_ms: Number(Math.sqrt(variance).toFixed(1)),
+                rmssd_ms: Number(Math.sqrt(sqDiffSum / (rrWindow.length - 1)).toFixed(1)),
+            };
+        }
+
         async function connectBluetoothBle() {
             if (!("bluetooth" in navigator)) {
                 alert("Web Bluetooth API is not supported in this browser. Please use Google Chrome or Edge.");
@@ -428,6 +561,7 @@
             }
 
             try {
+                bleRrBuffer = [];
                 logToConsole("[BLE] Requesting Bluetooth Device with Heart Rate Service...");
                 bleDevice = await navigator.bluetooth.requestDevice({
                     filters: [{ services: ['heart_rate'] }]
@@ -454,30 +588,44 @@
         }
 
         function handleBleHeartRate(event) {
-            const value = event.target.value;
-            const flags = value.getUint8(0);
-            const rate16Bits = flags & 0x1;
-            let heartRate = 0;
-            if (rate16Bits) {
-                heartRate = value.getUint16(1, /*littleEndian=*/true);
-            } else {
-                heartRate = value.getUint8(1);
-            }
+            try {
+                const parsed = parseBleHeartRateMeasurement(event.target.value);
+                if (parsed.rrIntervalsMs.length > 0) {
+                    bleRrBuffer.push(...parsed.rrIntervalsMs);
+                    if (bleRrBuffer.length > 30) {
+                        bleRrBuffer = bleRrBuffer.slice(bleRrBuffer.length - 30);
+                    }
+                }
+                const hrv = computeHrvFromRr(bleRrBuffer);
+                const rrSummary = (hrv.sdnn_ms !== null)
+                    ? ` | SDNN ${hrv.sdnn_ms} ms, RMSSD ${hrv.rmssd_ms} ms (${bleRrBuffer.length} RR)`
+                    : (parsed.rrIntervalsMs.length > 0 ? ` | Buffering RR (${bleRrBuffer.length}/2)` : ' | HR-only packet');
+                logToConsole(`[BLE HR] ${parsed.heartRate} BPM${rrSummary}`);
 
-            logToConsole(`[BLE HR] ${heartRate} BPM received`);
-            const packet = {
-                heart_rate_bpm: heartRate,
-                sdnn_ms: 45.0,
-                scg_vibration_g: 0.16
-            };
-            processIncomingData(packet);
+                const packet = {
+                    source: 'BLUETOOTH_BLE_HARDWARE',
+                    heart_rate_bpm: parsed.heartRate,
+                    sdnn_ms: hrv.sdnn_ms,
+                    rmssd_ms: hrv.rmssd_ms,
+                    scg_vibration_g: null,
+                };
+                processIncomingData(packet);
+                sendTelemetryToBackend(packet, (bleDevice && bleDevice.name) ? `BLE: ${bleDevice.name}` : 'Bluetooth BLE Sensor');
+            } catch (err) {
+                logToConsole(`[BLE PARSE ERROR] ${err.message}`);
+            }
         }
 
         function disconnectBle() {
-            if (bleDevice && bleDevice.gatt.connected) {
+            if (bleCharacteristic) {
+                try { bleCharacteristic.removeEventListener('characteristicvaluechanged', handleBleHeartRate); } catch (e) {}
+                bleCharacteristic = null;
+            }
+            if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
                 bleDevice.gatt.disconnect();
             }
             bleDevice = null;
+            bleRrBuffer = [];
             document.getElementById('btnConnectBle').classList.remove('is-hidden');
             document.getElementById('btnDisconnectBle').classList.add('is-hidden');
             document.getElementById('bleStatusText').textContent = "Disconnected.";
@@ -486,28 +634,71 @@
         }
 
         // ==================== HARDWARE PACKET PARSER ====================
-        function parseHardwareLine(line) {
-            let hr = 72.0, sdnn = 42.0, scg = 0.15;
-            try {
-                if (line.startsWith("{") && line.endsWith("}")) {
-                    const json = JSON.parse(line);
-                    hr = parseFloat(json.hr || json.heart_rate_bpm || 72.0);
-                    sdnn = parseFloat(json.sdnn || json.sdnn_ms || 42.0);
-                    scg = parseFloat(json.scg || json.scg_vibration_g || 0.15);
-                } else if (line.includes(",")) {
-                    const parts = line.split(",").map(p => parseFloat(p.trim()));
-                    if (parts.length >= 1 && !isNaN(parts[0])) hr = parts[0];
-                    if (parts.length >= 2 && !isNaN(parts[1])) sdnn = parts[1];
-                    if (parts.length >= 3 && !isNaN(parts[2])) scg = parts[2];
-                } else {
-                    const single = parseFloat(line);
-                    if (!isNaN(single) && single > 20 && single < 250) {
-                        hr = single;
-                    }
+        function firstFiniteNumber(candidates) {
+            for (const val of candidates) {
+                if (val !== undefined && val !== null && val !== '') {
+                    const num = Number(val);
+                    if (isFinite(num)) return num;
                 }
-                processIncomingData({ heart_rate_bpm: hr, sdnn_ms: sdnn, scg_vibration_g: scg });
+            }
+            return null;
+        }
+
+        function parseHardwareLine(line) {
+            const trimmed = (typeof line === 'string') ? line.trim() : '';
+            if (!trimmed) return null;
+
+            let hr = null;
+            let sdnn = null;
+            let rmssd = null;
+            let scg = null;
+
+            try {
+                if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                    const json = JSON.parse(trimmed);
+                    hr = firstFiniteNumber([json.hr, json.heart_rate_bpm, json.bpm, json.HR]);
+                    sdnn = firstFiniteNumber([json.sdnn, json.sdnn_ms, json.SDNN]);
+                    rmssd = firstFiniteNumber([json.rmssd, json.rmssd_ms, json.RMSSD]);
+                    scg = firstFiniteNumber([json.scg, json.scg_vibration_g, json.SCG]);
+                } else if (trimmed.includes(":") || trimmed.includes("=")) {
+                    const matches = trimmed.matchAll(/([A-Za-z_]+)\s*[:=]\s*(-?\d+(?:\.\d+)?)/g);
+                    for (const m of matches) {
+                        const key = m[1].toLowerCase();
+                        const val = Number(m[2]);
+                        if (!isFinite(val)) continue;
+                        if (key === 'hr' || key === 'bpm' || key === 'heart_rate' || key === 'heart_rate_bpm') hr = val;
+                        else if (key === 'sdnn' || key === 'sdnn_ms') sdnn = val;
+                        else if (key === 'rmssd' || key === 'rmssd_ms') rmssd = val;
+                        else if (key === 'scg' || key === 'scg_vibration_g') scg = val;
+                    }
+                } else if (trimmed.includes(",")) {
+                    const rawParts = trimmed.split(",").map(p => p.trim());
+                    const parsedParts = rawParts.map(p => (p === '' ? null : Number(p)));
+                    if (parsedParts[0] !== null && isFinite(parsedParts[0])) hr = parsedParts[0];
+                    if (parsedParts.length >= 2 && parsedParts[1] !== null && isFinite(parsedParts[1])) sdnn = parsedParts[1];
+                    if (parsedParts.length >= 3 && parsedParts[2] !== null && isFinite(parsedParts[2])) scg = parsedParts[2];
+                    if (parsedParts.length >= 4 && parsedParts[3] !== null && isFinite(parsedParts[3])) rmssd = parsedParts[3];
+                } else {
+                    const single = Number(trimmed);
+                    if (isFinite(single)) hr = single;
+                }
+
+                if (hr === null || hr < 20.0 || hr > 260.0) {
+                    return null;
+                }
+                if (sdnn !== null && (sdnn < 0.0 || sdnn > 500.0)) sdnn = null;
+                if (rmssd !== null && (rmssd < 0.0 || rmssd > 500.0)) rmssd = null;
+                if (scg !== null && (scg < 0.0 || scg > 16.0)) scg = null;
+
+                return {
+                    source: 'USB_SERIAL_HARDWARE',
+                    heart_rate_bpm: hr,
+                    sdnn_ms: sdnn,
+                    rmssd_ms: rmssd,
+                    scg_vibration_g: scg,
+                };
             } catch (e) {
-                logToConsole(`[PARSE ERR] Unrecognized packet: ${line}`);
+                return null;
             }
         }
 
