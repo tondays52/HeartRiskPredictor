@@ -1,0 +1,14 @@
+{
+  "bidmc_ecg_ppg": {
+    "patients_matched": 53,
+    "hr_pearson_r": 0.9765,
+    "hr_mae_bpm": 0.79
+  },
+  "ephnogram_ecg_pcg": {
+    "simultaneous_recordings": 69
+  },
+  "mscardio_ecg_scg": {
+    "scg_recordings": 495,
+    "ecg_recordings": 0
+  }
+}
