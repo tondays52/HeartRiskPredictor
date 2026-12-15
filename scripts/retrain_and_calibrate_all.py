@@ -756,10 +756,28 @@ pos_ecg = p_e100_te[y_e100_te == 1]
 neg_ecg = p_e100_te[y_e100_te == 0]
 pos_hs = p_hs_te[y_hs_te == 1]
 neg_hs = p_hs_te[y_hs_te == 0]
-pos_ppg = p_ppg_te[y_ppg_te == 1] if (y_ppg_te == 1).any() else np.array([0.65])
-neg_ppg = p_ppg_te[y_ppg_te == 0] if (y_ppg_te == 0).any() else np.array([0.35])
+ppg_npz = os.path.join(MODELS_SCALED_DIR, "ppg_heldout_eval.npz")
+if os.path.exists(ppg_npz):
+    _pe = np.load(ppg_npz)
+    _yp, _pp = _pe["y_patient"], _pe["p_patient"]
+    pos_ppg = _pp[_yp == 1]
+    neg_ppg = _pp[_yp == 0]
+else:
+    pos_ppg = p_ppg_te[y_ppg_te == 1] if (y_ppg_te == 1).any() else np.array([0.65])
+    neg_ppg = p_ppg_te[y_ppg_te == 0] if (y_ppg_te == 0).any() else np.array([0.35])
+
 pos_scg = p_scg_te[y_scg[te_idx] == 1] if (y_scg[te_idx] == 1).any() else np.array([0.6])
 neg_scg = p_scg_te[y_scg[te_idx] == 0] if (y_scg[te_idx] == 0).any() else np.array([0.4])
+
+ret_npz = os.path.join(MODELS_SCALED_DIR, "retinal_heldout_eval.npz")
+if os.path.exists(ret_npz):
+    _re = np.load(ret_npz)
+    _yr, _pr = _re["y_patient"], _re["p_patient"]
+    pos_ret = _pr[_yr == 1]
+    neg_ret = _pr[_yr == 0]
+else:
+    pos_ret = np.array([0.65])
+    neg_ret = np.array([0.35])
 
 N_M = 1200
 y_m = np.array([0] * (N_M // 2) + [1] * (N_M // 2))
@@ -775,9 +793,9 @@ for i, lbl in enumerate(y_m):
     X_m[i, 0] = float(rng.choice(pos_tab if lbl == 1 else neg_tab))
     X_m[i, 1] = draw_mod(pos_ecg, neg_ecg, 0.85)
     X_m[i, 2] = draw_mod(pos_hs, neg_hs, 0.85)
-    X_m[i, 3] = draw_mod(pos_ppg, neg_ppg, 0.72)
-    X_m[i, 4] = draw_mod(pos_scg, neg_scg, 0.72)
-    X_m[i, 5] = float(np.clip(rng.normal(0.60 if lbl == 1 else 0.40, 0.18), 0.05, 0.95))
+    X_m[i, 3] = draw_mod(pos_ppg, neg_ppg, 0.80)
+    X_m[i, 4] = draw_mod(pos_scg, neg_scg, 0.78)
+    X_m[i, 5] = draw_mod(pos_ret, neg_ret, 0.82)
 
 X_m_tr, X_m_te, y_m_tr, y_m_te = train_test_split(X_m, y_m, test_size=0.3, random_state=42, stratify=y_m)
 meta = CalibratedClassifierCV(LogisticRegression(C=1.0, max_iter=500), method="sigmoid", cv=3)

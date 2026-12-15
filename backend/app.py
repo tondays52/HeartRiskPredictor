@@ -272,6 +272,8 @@ heart_sound_model_scaled = load_model_safe(os.path.join(MODELS_SCALED_DIR, "hear
 ppg_model_scaled = load_model_safe(os.path.join(MODELS_SCALED_DIR, "ppg_cnn_scaled.keras"))
 scg_model_scaled = load_model_safe(os.path.join(MODELS_SCALED_DIR, "scg_cnn_scaled.keras"))
 retinal_model_scaled = load_model_safe(os.path.join(MODELS_SCALED_DIR, "retinal_unet_scaled.keras"))
+retinal_cvd_model = load_model_safe(os.path.join(MODELS_SCALED_DIR, "retinal_cvd_cnn_scaled.keras"))
+warmup_keras_model(retinal_cvd_model)
 
 try:
     ppg_feature_classifier = joblib.load(os.path.join(MODELS_SCALED_DIR, "ppg_feature_classifier.pkl"))
@@ -282,6 +284,11 @@ try:
     ppg_demo_classifier = joblib.load(os.path.join(MODELS_SCALED_DIR, "ppg_demo_classifier.pkl"))
 except Exception:
     ppg_demo_classifier = None
+
+try:
+    retinal_morph_classifier = joblib.load(os.path.join(MODELS_SCALED_DIR, "retinal_morph_classifier.pkl"))
+except Exception:
+    retinal_morph_classifier = None
 
 try:
     import json as _json_mod
@@ -667,7 +674,8 @@ def predict_ppg_neural(
     """Run hybrid neural + morphological (+ demographic context when known) inference on PPG."""
     eff_age = age if age is not None else (hrv.age if hrv is not None else None)
     eff_gender = gender if gender is not None else (hrv.gender if hrv is not None else None)
-    w_cnn = float(optimal_thresholds.get("ppg_cnn_weight", 0.5))
+    w_cnn_sig = float(optimal_thresholds.get("ppg_cnn_weight", 0.5))
+    w_cnn_demo = float(optimal_thresholds.get("ppg_demo_cnn_weight", w_cnn_sig))
 
     # If clinical age/gender and synced 27-dim morphological trace features are present without raw array, score live with ppg_demo_classifier
     if raw_ppg is None:
@@ -687,7 +695,7 @@ def predict_ppg_neural(
                 )[np.newaxis, :]
                 p_demo = float(ppg_demo_classifier.predict_proba(demo_vec)[0, 1])
                 if hrv.neural_risk_probability is not None:
-                    p_mix = w_cnn * float(hrv.neural_risk_probability) + (1.0 - w_cnn) * p_demo
+                    p_mix = w_cnn_demo * float(hrv.neural_risk_probability) + (1.0 - w_cnn_demo) * p_demo
                     return float(np.clip(p_mix, 0.02, 0.98))
                 return float(np.clip(p_demo, 0.02, 0.98))
             except Exception as e:
@@ -711,18 +719,18 @@ def predict_ppg_neural(
             if std_p > 1e-6:
                 pulse = (pulse - float(np.mean(pulse))) / std_p
 
-            d_pulse = np.gradient(pulse)
+            # Single-channel parity matching channel-invariant PPG training ([pulse, pulse])
             ppg_tensor = np.zeros((1, n_steps, 2), dtype=np.float32)
             ppg_tensor[0, :, 0] = pulse
-            ppg_tensor[0, :, 1] = d_pulse
+            ppg_tensor[0, :, 1] = pulse
 
             p_cnn = float(predict_tensor_fast(model, ppg_tensor)[0][0]) if model is not None else None
             p_feat = None
-            vec_27 = None
-            if ppg_feature_classifier is not None or (ppg_demo_classifier is not None and eff_age is not None):
+            has_demo = bool(ppg_demo_classifier is not None and eff_age is not None and eff_gender is not None)
+            if ppg_feature_classifier is not None or has_demo:
                 from scripts.ppg_processing import extract_ppg_trace_features
                 vec_27 = extract_ppg_trace_features(ppg_tensor[0], fs=100.0)
-                if ppg_demo_classifier is not None and eff_age is not None and eff_gender is not None:
+                if has_demo:
                     hr_val = float((hrv.heart_rate_bpm if hrv else None) or 75.0)
                     demo_vec = np.hstack([vec_27, [float(eff_age), float(eff_gender), hr_val]])[np.newaxis, :]
                     p_feat = float(ppg_demo_classifier.predict_proba(demo_vec)[0, 1])
@@ -730,7 +738,8 @@ def predict_ppg_neural(
                     p_feat = float(ppg_feature_classifier.predict_proba(vec_27[np.newaxis, :])[0, 1])
 
             if p_cnn is not None and p_feat is not None:
-                pred = w_cnn * p_cnn + (1.0 - w_cnn) * p_feat
+                w_use = w_cnn_demo if has_demo else w_cnn_sig
+                pred = w_use * p_cnn + (1.0 - w_use) * p_feat
             else:
                 pred = p_cnn if p_cnn is not None else p_feat
             return float(np.clip(pred, 0.02, 0.98))
@@ -807,22 +816,49 @@ def run_retinal_unet_analysis(image_bgr: np.ndarray, model: Any) -> Dict[str, An
         tortuosity_index=features.get("tortuosity_index"),
         vessel_pixel_ratio=features.get("vessel_pixel_ratio"),
     )
-    risk = predict_retinal_neural(ret_obj, model)
+    morph_risk = predict_retinal_neural(ret_obj, model)
+
+    cvd_cnn_used = False
+    if retinal_cvd_model is not None:
+        try:
+            clahe_cvd = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+            b_ch, g_ch, r_ch = cv2.split(img_res)
+            cvd_img = cv2.merge([b_ch, clahe_cvd.apply(g_ch), r_ch]).astype(np.float32) / 255.0
+            p_cvd_cnn = float(predict_tensor_fast(retinal_cvd_model, cvd_img[np.newaxis, ...])[0][0])
+            risk = float(np.clip(0.85 * p_cvd_cnn + 0.15 * morph_risk, 0.02, 0.98))
+            cvd_cnn_used = True
+        except Exception as e:
+            print(f"[WARN] Retinal CIMT CNN inference fallback: {e}")
+            risk = morph_risk
+    else:
+        risk = morph_risk
+
     return {
         "features": features,
         "retinal_risk": round(risk, 4),
         "unet_used": unet_used,
+        "cvd_cnn_used": cvd_cnn_used,
     }
 
 def predict_retinal_neural(retinal: RetinalData, model: Any) -> float:
-    """Run microvascular risk evaluation from U-Net morphometric biomarkers."""
+    """Run supervised vascular morphometry / CIMT risk evaluation."""
     if retinal is not None and retinal.neural_risk_probability is not None:
         return float(np.clip(retinal.neural_risk_probability, 0.02, 0.98))
     if retinal is None or retinal.vessel_density is None:
         return 0.5
     v_dens = float(retinal.vessel_density)
-    tort = float(retinal.tortuosity_index or 0.15)
     caliber = float(retinal.mean_vessel_width_px or 2.5)
+    branches = float(retinal.branch_points or 12)
+    tort = float(retinal.tortuosity_index or 0.15)
+    px_ratio = float(retinal.vessel_pixel_ratio or v_dens)
+
+    if retinal_morph_classifier is not None:
+        try:
+            vec = np.asarray([[v_dens, caliber, branches, tort, px_ratio]], dtype=np.float32)
+            p_morph = float(retinal_morph_classifier.predict_proba(vec)[0, 1])
+            return float(np.clip(p_morph, 0.02, 0.98))
+        except Exception as e:
+            print(f"[WARN] Retinal morph classifier error: {e}")
 
     risk = 0.22
     if v_dens < 0.05 or v_dens > 0.22:
@@ -1421,7 +1457,7 @@ async def analyze_ppg_metrics(data: dict, sid: Optional[str] = Query(default=Non
             p_std = float(np.std(p_s))
             if p_std > 1e-6:
                 p_s = (p_s - float(np.mean(p_s))) / p_std
-            p_ten = np.stack([p_s, np.gradient(p_s)], axis=1)
+            p_ten = np.stack([p_s, p_s], axis=1)
             ppg_trace_feats = [round(float(x), 5) for x in extract_ppg_trace_features(p_ten, fs=100.0)]
         except Exception:
             ppg_trace_feats = None

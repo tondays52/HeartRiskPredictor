@@ -1,9 +1,11 @@
 {
   "heart_sound": 0.43,
   "ecg": 0.47,
-  "ppg": 0.38,
-  "ppg_cnn_weight": 0.5,
-  "ppg_demo": 0.47,
+  "ppg": 0.61,
+  "ppg_cnn_weight": 0.85,
+  "ppg_demo": 0.51,
   "scg": 0.41,
-  "retinal_pixel": 0.6
+  "retinal_pixel": 0.6,
+  "retinal_cvd": 0.63,
+  "ppg_demo_cnn_weight": 0.5
 }
