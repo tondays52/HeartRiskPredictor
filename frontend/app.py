@@ -1296,7 +1296,7 @@ if page == "🏠 Command Center":
                 </div>
                 <div style="background:rgba(15,23,42,0.8); padding:12px; border-radius:12px; border:1px solid rgba(51,65,85,0.5);">
                     <div style="font-weight:700; color:#FBBF24; font-size:0.88rem;">✅ 4. Optical PPG / HRV</div>
-                    <div style="font-size:0.76rem; color:#94A3B8; margin-top:3px;">Chrominance DSP + SDNN/RMSSD Biomarkers</div>
+                    <div style="font-size:0.76rem; color:#94A3B8; margin-top:3px;">1D-CNN + MLP (AUC 0.8318, PPG-BP + PPG_DATASET)</div>
                 </div>
                 <div style="background:rgba(15,23,42,0.8); padding:12px; border-radius:12px; border:1px solid rgba(51,65,85,0.5);">
                     <div style="font-weight:700; color:#A78BFA; font-size:0.88rem;">✅ 5. SCG Accelerometer</div>
@@ -1304,7 +1304,7 @@ if page == "🏠 Command Center":
                 </div>
                 <div style="background:rgba(15,23,42,0.8); padding:12px; border-radius:12px; border:1px solid rgba(51,65,85,0.5);">
                     <div style="font-weight:700; color:#F472B6; font-size:0.88rem;">✅ 6. Retinal Fundus</div>
-                    <div style="font-size:0.76rem; color:#94A3B8; margin-top:3px;">U-Net Vessel Seg (AUC 0.9703, Dice 0.8064)</div>
+                    <div style="font-size:0.76rem; color:#94A3B8; margin-top:3px;">CIMT CNN (0.8740 Patient AUC) + U-Net (0.9703 Seg)</div>
                 </div>
             </div>
         </div>
@@ -1597,8 +1597,8 @@ elif page == "📋 Patient Assessment":
         with mod_tabs[2]:
             render_sensor_qr_strip(
                 "📷 Optical Camera PPG & Autonomic HRV",
-                "Extracts fingertip photoplethysmogram pulse rate, SDNN, and RMSSD via Mobile Camera QR or desktop webcam.",
-                "Real-Time DSP + HRV",
+                "Extracts fingertip pulse rate, HRV (SDNN/RMSSD) & PPG vascular risk via Mobile Camera QR or waveform upload.",
+                "0.8318 AUC (PPG-BP + PPG_DATASET)",
                 f"{BACKEND_URL}/tools/ppg_capture.html",
                 f"https://{net_ip}:8443/tools/ppg_capture.html",
                 "btn_qr_ppg",
@@ -1676,9 +1676,9 @@ elif page == "📋 Patient Assessment":
 
         with mod_tabs[4]:
             render_sensor_qr_strip(
-                "👁️ Retinal Fundus Vessel Segmentation U-Net",
-                "Trained on Fundus-AVSeg. Snap/upload a retinal photo from your phone via QR or upload a fundus image below.",
-                "0.9703 Pixel AUC · 0.8064 Dice",
+                "👁️ Retinal Fundus Vascular Risk CNN & U-Net",
+                "Dual CNN (Fundus_CIMT_2903) + Vessel U-Net (Fundus-AVSeg). Capture via phone QR or upload a fundus image below.",
+                "0.8740 Patient AUC · 0.9703 Seg",
                 f"{BACKEND_URL}/tools/retinal_capture.html",
                 f"https://{net_ip}:8443/tools/retinal_capture.html",
                 "btn_qr_retina",
@@ -1709,7 +1709,8 @@ elif page == "📋 Patient Assessment":
                             st.session_state["_synced_ret_width"] = float(features.get("mean_vessel_width_px") or 2.5)
                             st.session_state["_synced_ret_prob"] = ret_prob
                             ret_upload_prob = ret_prob
-                            st.success(f"✅ Retinal Image Analyzed via {'U-Net' if rj.get('unet_used') else 'Morphometry'} (Risk: {ret_prob*100:.1f}%)")
+                            _ret_lbl = "CIMT CNN + U-Net" if rj.get("cvd_cnn_used") else ("U-Net" if rj.get("unet_used") else "Morphometry")
+                            st.success(f"✅ Retinal Image Analyzed via {_ret_lbl} (Risk: {ret_prob*100:.1f}%)")
                         else:
                             raise RuntimeError(ret_res.text)
                     except Exception as e:
@@ -1735,7 +1736,7 @@ elif page == "📋 Patient Assessment":
     if hs_data: _armed.append("Heart Sound (2D-CNN)")
     if hrv_data: _armed.append("Camera PPG / HRV")
     if scg_data: _armed.append("SCG Accelerometer (1D-CNN)")
-    if retinal_data: _armed.append("Retinal Fundus (U-Net)")
+    if retinal_data: _armed.append("Retinal Fundus (CNN + U-Net)")
 
     st.markdown(f"""
     <div style="background:rgba(15,23,42,0.85); border:1px solid rgba(56,189,248,0.3); border-radius:12px; padding:0.8rem 1.1rem; margin:0.75rem 0;">
@@ -2854,7 +2855,7 @@ elif page == "📈 Model Benchmarks":
             <div class="glass-panel">
                 <h3 style="margin-top:0; font-weight:700; color:#F8FAFC;">🏥 Real Held-Out Validation Metrics (Leakage-Free Splits)</h3>
                 <p style="color:#94A3B8; font-size:0.85rem; margin-bottom:1rem;">
-                    Evaluated on unseen PTB-XL Fold 10 ECGs, CinC 2016 heart sounds, Kaggle CVD X_test, subject-split SCG, and Fundus-AVSeg test masks.
+                    Evaluated on unseen PTB-XL Fold 10 ECGs, CinC 2016 heart sounds, Kaggle CVD X_test, PPG-BP + PPG_DATASET cohorts, subject-split SCG, and Fundus_CIMT_2903 + Fundus-AVSeg retinal tests.
                 </p>
             """, unsafe_allow_html=True)
             st.dataframe(df_eval, use_container_width=True, hide_index=True)
@@ -2907,7 +2908,7 @@ elif page == "📈 Model Benchmarks":
             <div class="glass-panel">
                 <h3 style="margin-top:0; font-weight:700; color:#F8FAFC;">🧪 End-to-End Held-Out Patient Pipeline Verification (N=20)</h3>
                 <p style="color:#94A3B8; font-size:0.85rem;">
-                    20 paired real patient cases executed through <code>/analyze-ecg</code>, <code>/analyze-heart-sound</code>, <code>/analyze-scg</code>, <code>/analyze-retinal</code>, and <code>/predict</code> (90.0% Accuracy, 0.9000 ROC-AUC).
+                    20 paired real patient cases executed through <code>/analyze-ecg</code>, <code>/analyze-heart-sound</code>, <code>/analyze-scg</code>, <code>/analyze-retinal</code>, and <code>/predict</code> (85.0% Accuracy at 50% / 90.0% at 45%, 0.8750 ROC-AUC).
                 </p>
             """, unsafe_allow_html=True)
             st.dataframe(df_rc, use_container_width=True, hide_index=True)
